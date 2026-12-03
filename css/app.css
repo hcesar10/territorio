@@ -56,7 +56,7 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 .destaque { display: flex; align-items: baseline; gap: 10px; padding: 4px 2px; }
 .destaque b { font-size: 44px; line-height: 1; font-weight: 850; color: var(--azul); letter-spacing: -.03em; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { min-height: 44px; padding: 8px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--linha); white-space: nowrap; font-weight: 600; font-size: 15px; }
+.chip { min-height: 48px; padding: 8px 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--linha); white-space: nowrap; font-weight: 600; font-size: 15px; }
 .chip.sel { background: var(--txt); color: #fff; border-color: var(--txt); }
 .terr { overflow: hidden; }
 .terr-topo { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px 10px; }
@@ -203,6 +203,15 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 
 .mini-check { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 14px; color: var(--fraco); }
 .mini-check input { width: 22px; height: 22px; accent-color: var(--azul); }
+
+/* nome comprido sem espaço não alarga a tela */
+.rot, h1, h2, .comp-topo, .cad-nome, .dados dd { overflow-wrap: anywhere; }
+.rel .campo > label { display: block; }
+.selo-ok { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--verde); color: #fff; display: grid; place-items: center; animation: popok .45s var(--ease) both; }
+.selo-ok .ic { width: 38px; height: 38px; stroke-width: 3; }
+.comprovante.enviado h2 { font-size: 30px; color: var(--verde); }
+.comp-mes { font-size: 19px; }
+@keyframes popok { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } }
 
 /* saída do dia */
 .instrucao { background: var(--azul-claro); color: var(--azul2); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }

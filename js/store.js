@@ -321,6 +321,11 @@ export function enviarRelatorio({ mes, participou, estudos, horas }) {
   return { dados: { ...base, enviadoEm: new Date() }, confirmacao };
 }
 
+/** Termina quando tudo o que estava guardado no celular foi aceito (ou recusado) pelo servidor. */
+export function esperarEnvios() {
+  return demo ? Promise.resolve() : fb.waitForPendingWrites(db);
+}
+
 /** Chefe de grupo / admin master: todos os relatórios do mês (a tela separa por grupo). */
 export async function relatoriosDoMes(mes) {
   if (demo) return [...relatoriosDemo.values()].filter((r) => r.mes === mes);

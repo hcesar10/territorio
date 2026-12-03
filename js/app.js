@@ -141,6 +141,8 @@ function telaEntrar(erro = '', digitado = null) {
     const nome = form.nome.value.trim(), senha = form.senha.value;
     const dig = { nome };
     if (nome.length < 2) return telaEntrar('Escreva seu nome.', dig);
+    // só letras (com ou sem acento), espaço, hífen e apóstrofo: o servidor confere igual, e assim dois nomes nunca viram a mesma chave
+    if (!/^[A-Za-záàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ' .-]+$/.test(nome) || S.chaveNome(nome).replace(/-/g, '').length < 2) return telaEntrar('Escreva o nome só com letras (com ou sem acento), espaço, hífen ou apóstrofo.', dig);
     if (!senha) return telaEntrar('Escreva a senha.', dig);
     $('.erro', form)?.remove();
     const b = $('button', form); b.disabled = true; b.textContent = 'Entrando…';
@@ -437,6 +439,8 @@ const SEM_GRUPO = '__sem_grupo__';
 let relMes = null, relVisao = 'meu';
 // relEstado.fase: carregando | form | enviando | pendente (só no celular) | enviado (servidor confirmou) | erro-leitura
 let relEstado = null;
+/** Ao sair (pelo botão ou porque a sessão caiu): nada do relatório de quem saiu fica para o próximo. */
+function zerarRelatorio() { relEstado = null; relLista = null; relVisao = 'meu'; relMes = null; relGrupoEscolhido = null; }
 function carregarMeuRelatorio() {
   const mes = relMes;
   relEstado = { mes, fase: 'carregando' };
@@ -444,6 +448,11 @@ function carregarMeuRelatorio() {
     if (relEstado?.mes !== mes || relEstado.fase !== 'carregando') return;
     relEstado = r ? { mes, fase: r.pendente ? 'pendente' : 'enviado', dados: r } : { mes, fase: 'form' };
     if (rota === 'relatorio') render();
+    if (r?.pendente) {
+      // ficou guardado (de antes ou de outra tela): quando o servidor responder, lê de novo e mostra o que valeu
+      const dados = relEstado.dados;
+      S.esperarEnvios().then(() => { if (relEstado?.mes === mes && relEstado.dados === dados && relEstado.fase === 'pendente') { relEstado = null; if (rota === 'relatorio') render(); } });
+    }
   }).catch((e) => {
     console.warn('relatório', e);
     if (relEstado?.mes !== mes || relEstado.fase !== 'carregando') return;
@@ -451,8 +460,6 @@ function carregarMeuRelatorio() {
     if (rota === 'relatorio') render();
   });
 }
-// guardado só no celular: quando a internet voltar, confere de novo no servidor
-addEventListener('online', () => { if (relEstado?.fase === 'pendente' && !relEstado.confirmando) { relEstado = null; if (rota === 'relatorio') render(); } });
 
 function telaRelatorio() {
   const meses = mesesDoRelatorio();
@@ -474,7 +481,7 @@ function telaRelatorio() {
     const r = e.dados;
     const quando = r.enviadoEm ? `${dataCurta(r.enviadoEm)} às ${r.enviadoEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
     const cab = {
-      enviado: `${ic('check', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Relatório de ${m} enviado</h2><span>Enviado por <b>${esc(r.nome)}</b>${quando ? ` em ${quando}` : ''}</span></div>`,
+      enviado: `<span class="selo-ok">${ic('check', 'ic')}</span><div><h2 tabindex="-1" data-foco-comp>Enviado!</h2><span class="comp-mes">Relatório de <b>${m}</b></span><span>por <b>${esc(r.nome)}</b>${quando ? ` em ${quando}` : ''}</span></div>`,
       pendente: `${ic('nuvem', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Relatório de ${m} guardado no celular</h2><span><b>Ainda não foi enviado.</b> Vai enviar sozinho quando a internet voltar. Não precisa fazer de novo.</span></div>`,
       enviando: `${ic('relogio', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Enviando o relatório de ${m}…</h2><span>Espere um pouco. Se a internet estiver fraca, ele fica guardado e vai sozinho.</span></div>`,
     }[e.fase];
@@ -611,7 +618,6 @@ document.addEventListener('submit', (e) => {
     if (relEstado?.mes !== mes || relEstado.dados !== dados) return;
     relEstado = { mes, fase: 'enviado', dados };
     if (rota === 'relatorio') { render(); focar(); }
-    avisar(`Relatório de ${nomeMes(mes)} enviado. Obrigado!`, 'ok');
   }).catch((err) => {
     clearTimeout(prazo);
     console.warn('relatório recusado', err);
@@ -803,7 +809,13 @@ function montarAbas() {
 }
 /** O que a pessoa está digitando sobrevive quando a tela se redesenha (internet caiu/voltou, chegou dado novo). */
 function guardarDigitado() {
-  const g = { campos: {}, foco: null };
+  const g = { campos: {}, foco: null, botao: null };
+  // botão com foco (mês, visão, grupo...): volta para o equivalente depois do redesenho
+  const ativo = document.activeElement;
+  if (ativo && app.contains(ativo) && ativo.tagName === 'BUTTON') {
+    const at = [...ativo.attributes].find((x) => x.name.startsWith('data-') && x.name !== 'data-fechar');
+    if (at) g.botao = `button[${at.name}="${CSS.escape(at.value)}"]`;
+  }
   app.querySelectorAll('form[data-form] input, form[data-form] select').forEach((el) => {
     const f = el.form, k = `${f.dataset.chave || f.dataset.form}:${el.name || el.id}`;
     g.campos[k] = el.type === 'checkbox' ? el.checked : el.value;
@@ -818,6 +830,7 @@ function devolverDigitado(g) {
     if (el.type === 'checkbox') el.checked = g.campos[k]; else el.value = g.campos[k];
     if (g.foco?.k === k) { el.focus(); try { el.setSelectionRange(g.foco.ini, g.foco.fim); } catch { /* campo sem seleção */ } }
   });
+  if (g.botao && (!document.activeElement || document.activeElement === document.body)) app.querySelector(g.botao)?.focus({ preventScroll: true });
 }
 function render() {
   if (!S.sessao) return telaEntrar();
@@ -833,7 +846,7 @@ function render() {
   abas.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.ir === ativa ? 'page' : 'false'));
 }
 function ir(r, trocarHistorico) {
-  if (r !== rota) { selecionando = null; if (r === 'historico') historico = null; if (r === 'relatorio') { relMes = null; relEstado = null; relLista = null; } }
+  if (r !== rota) { selecionando = null; if (r === 'historico') historico = null; if (r === 'relatorio') { relLista = null; if (relEstado?.erroEnvio) relMes = relEstado.mes; else { relMes = null; relEstado = null; } } }
   rota = r;
   const h = `#${r}`;
   if (location.hash !== h) (trocarHistorico ? history.replaceState : history.pushState).call(history, null, '', h);
@@ -847,10 +860,10 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-visao],[data-ir],[data-fiz],[data-face],[data-bairro],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
   if (!el || sobre.contains(el)) return;
   if (el.dataset.visao) { visao = el.dataset.visao; render(); return; }
-  if (el.dataset.relVisao) { relVisao = el.dataset.relVisao; render(); return; }
-  if (el.dataset.relGrupo) { relGrupoEscolhido = el.dataset.relGrupo; render(); return; }
+  if (el.dataset.relVisao) { relVisao = el.dataset.relVisao; render(); $(`[data-rel-visao="${relVisao}"]`)?.focus(); return; }
+  if (el.dataset.relGrupo) { relGrupoEscolhido = el.dataset.relGrupo; render(); $(`[data-rel-grupo="${CSS.escape(relGrupoEscolhido)}"]`)?.focus(); return; }
   if (el.dataset.relTentar !== undefined) { relEstado = null; render(); return; }
-  if (el.dataset.relMes) { relMes = el.dataset.relMes; render(); return; }
+  if (el.dataset.relMes) { relMes = el.dataset.relMes; render(); $(`[data-rel-mes="${relMes}"]`)?.focus(); return; }
   if (el.dataset.relPasso) { const i = $('#rel-estudos'); const n = Math.min(99, Math.max(0, (parseInt(i.value, 10) || 0) + Number(el.dataset.relPasso))); i.value = n; $('#rel-erro-estudos').textContent = ''; return; }
   if (el.dataset.relCorrigir !== undefined) { relEstado = { mes: relEstado.mes, fase: 'form', editando: true, dados: relEstado.dados }; render(); $('#rel-estudos:not(:disabled)')?.focus(); return; }
   if (el.dataset.relCancelar !== undefined) { relEstado = null; render(); return; }
@@ -870,7 +883,7 @@ document.addEventListener('click', (e) => {
   if (el.dataset.sair !== undefined) {
     folha(`<h2>Sair do app?</h2><p class="fraco">Para entrar de novo vai precisar do nome e da senha.</p>
       <button class="botao grande perigo" data-confirma>Sair</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
-      $('[data-confirma]', f).addEventListener('click', async () => { fechar(); await S.sair(); rota = ''; relEstado = null; relLista = null; relVisao = 'meu'; relMes = null; relGrupoEscolhido = null; telaEntrar(); });
+      $('[data-confirma]', f).addEventListener('click', async () => { fechar(); await S.sair(); rota = ''; zerarRelatorio(); telaEntrar(); });
     });
     return;
   }
@@ -886,7 +899,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 S.aoMudar((o) => {
-  if (o === 'saiu') { avisar('Sua sessão acabou. Entre de novo.'); return telaEntrar(); }
+  if (o === 'saiu') { zerarRelatorio(); rota = ''; avisar('Sua sessão acabou. Entre de novo.'); return telaEntrar(); }
   if (o === 'recusado') { avisar('O servidor recusou uma marcação. Entre de novo e tente outra vez.', 'erro'); return; }
   if (S.sessao && !sobre.className) render();
   if (o === 'cadastro') lembrarAdmin();
