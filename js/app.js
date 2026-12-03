@@ -1,0 +1,903 @@
+// Território — telas. Lista de faces disponíveis, mapa dos territórios, histórico.
+import * as S from './store.js';
+import { TERRITORIOS, territorio, facesDo, pontosDa, face, LADO_NOME, RUA } from './data.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app'), abas = $('#abas'), sobre = $('#sobre'), avisos = $('#avisos');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- ícones (traço 2, 24x24)
+const IC = {
+  lista: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1.2"/><circle cx="3.5" cy="12" r="1.2"/><circle cx="3.5" cy="18" r="1.2"/>',
+  mapa: '<path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5 9 4Z"/><path d="M9 4v13M15 6.5v13"/>',
+  relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  voltar: '<path d="M15 5 8 12l7 7"/>',
+  sair: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/>',
+  nuvem: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.5 4.25 4.25 0 0 0 7 18Z"/><path d="m4 4 16 16"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  relatorio: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>',
+  lua: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
+  avancar: '<path d="m9 5 7 7-7 7"/>',
+  bandeira: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  alerta: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17.5v.01"/>',
+  pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
+};
+const ic = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+// ---------- datas e cores
+const DIA = 864e5;
+const dias = (d) => (d ? Math.max(0, Math.floor((inicioDoDia(new Date()) - inicioDoDia(d)) / DIA)) : null);
+const inicioDoDia = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+const dataCurta = (d) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', ...(d.getFullYear() !== new Date().getFullYear() ? { year: '2-digit' } : {}) });
+function quando(d) {
+  const n = dias(d);
+  if (n == null) return 'nunca registrada';
+  if (n === 0) return 'hoje';
+  if (n === 1) return 'ontem';
+  return `${dataCurta(d)} · ${n} dias`;
+}
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+const haQuanto = (d) => { const n = dias(d); return n === 0 ? 'hoje' : n === 1 ? 'ontem' : `há ${n} dias`; };
+
+/** Semáforo pelo tempo desde a última vez: até 15 dias vermelho (não trabalhe), 16 a 30 amarelo, mais de 30 verde (pode). */
+function faixa(face) {
+  const n = dias(face?.ultima);
+  if (n == null) return 'nunca';
+  return n <= 15 ? 'nao' : n <= 30 ? 'atencao' : 'pode';
+}
+const FAIXAS = [['pode', 'Pode trabalhar', 'mais de 30 dias'], ['atencao', 'Quase', '16 a 30 dias'], ['nao', 'Não trabalhe', 'até 15 dias'], ['nunca', 'Sem registro', 'zerado']];
+const aberta = (id) => S.faces.get(id)?.status === 'aberta';
+/** Lado da face (o admin pode corrigir o que veio do PDF). */
+const ladoDe = (f) => S.cadastro.lados?.[f.id] || f.lado;
+const nomeFace = (f) => `${esc(f.rua)} · lado ${LADO_NOME[ladoDe(f)]}`;
+const entreTxt = (f) => (f.entre.length === 2 ? `entre ${esc(f.entre[0])} e ${esc(f.entre[1])}` : f.entre.length ? `esquina com ${esc(f.entre[0])}` : '');
+/** Selo da face: ÍMPAR ou PAR, na cor do tempo sem pregar. */
+const selo = (f, cls, grande = '') => `<span class="marca-face ${grande} ${cls}" aria-hidden="true">${ladoDe(f) === 'impar' ? 'ímpar' : 'par'}</span>`;
+// níveis: comum ⊂ chefe de grupo ⊂ responsável pelos territórios (nível 'admin') ⊂ admin master
+const master = () => S.sessao?.nivel === 'master';
+const admin = () => S.sessao?.nivel === 'admin' || master(); // responsável pelos territórios (e o master)
+const resp = () => S.sessao?.nivel === 'responsavel' || admin();
+/** Relatórios dos outros: chefe de grupo, admin master, e o responsável que também é chefe no cadastro. */
+const veRelatorios = () => master() || S.sessao?.nivel === 'responsavel' || (S.sessao?.nivel === 'admin' && S.ehChefeNoCadastro(S.sessao.nome));
+const nomeNivel = () => (master() ? 'admin master' : admin() ? 'responsável pelos territórios' : resp() ? 'chefe de grupo' : '');
+
+// ---------- avisos e folha de baixo
+function avisar(txt, tipo = '') {
+  const el = document.createElement('div');
+  el.className = `aviso ${tipo}`;
+  el.textContent = txt;
+  avisos.append(el);
+  setTimeout(() => el.classList.add('sai'), 3200);
+  setTimeout(() => el.remove(), 3600);
+}
+const limparAvisos = () => { avisos.innerHTML = ''; };
+function folha(html, aoAbrir) {
+  sobre.innerHTML = `<div class="fundo" data-fechar></div><div class="folha" role="dialog" aria-modal="true"><div class="pega"></div>${html}</div>`;
+  sobre.className = 'aberto';
+  sobre.querySelectorAll('[data-fechar]').forEach((b) => b.addEventListener('click', fechar));
+  aoAbrir?.(sobre);
+  sobre.querySelector('button:not([data-fechar])')?.focus();
+}
+function fechar() { sobre.className = ''; setTimeout(() => { if (!sobre.className) sobre.innerHTML = ''; }, 220); }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && sobre.className) fechar(); });
+
+// ---------- designações: nenhum grupo pode ficar sem território
+const designacao = (tId) => S.cadastro.designacoes?.[tId] || null;
+const gruposSem = () => S.cadastro.grupos.filter((g) => !Object.values(S.cadastro.designacoes || {}).some((d) => d.grupo === g));
+const meuGrupo = () => S.grupoDe(S.sessao?.nome);
+/** Chefe de grupo só mexe (saída, noite, desfazer, corrigir data) nos territórios do grupo dele; o admin, em todos. */
+const doMeuGrupo = (tId) => !!meuGrupo() && designacao(tId)?.grupo === meuGrupo();
+/** Marcar "feito" (uma face por vez): todo mundo, nos territórios do grupo dele (o admin, em todos). Faces na noite: qualquer um.
+ *  Várias de uma vez ("Marcar as faces feitas hoje") e mandar para a noite: só chefe e admin. */
+const podeMarcar = (tId) => admin() || doMeuGrupo(tId);
+const podeRegistrar = (tId) => admin() || (resp() && doMeuGrupo(tId)); // ações de chefe
+function alertaGrupos() {
+  const sem = gruposSem();
+  if (admin() && sem.length) {
+    return `<div class="alerta-forte" role="alert">${ic('alerta', 'ic grande')}<div><b>${sem.length === 1 ? `${esc(sem[0])} está sem território!` : `${sem.length} grupos sem território!`}</b>
+      <span>${sem.length > 1 ? `${sem.map(esc).join(', ')}. ` : ''}Nenhum grupo pode pregar sem território designado.</span>
+      ${rota !== 'designar' ? '<button class="botao" data-ir="designar">Designar agora</button>' : ''}
+      ${'Notification' in window && Notification.permission === 'default' ? '<button class="botao claro" data-ativar-avisos>Avisar também no celular</button>' : ''}</div></div>`;
+  }
+  if (!admin() && resp() && meuGrupo() && sem.includes(meuGrupo())) {
+    return `<div class="alerta-forte" role="alert">${ic('alerta', 'ic grande')}<div><b>O ${esc(meuGrupo())} está sem território.</b><span>Avise o servo de territórios: o grupo não pode pregar sem território designado.</span></div></div>`;
+  }
+  return '';
+}
+
+// ---------- topo com nome e conexão
+function topo(titulo, extra = '') {
+  const off = !navigator.onLine || S.pendentes;
+  return `<header class="topo">
+    <div><div class="rot">${esc(S.sessao.nome)}${S.grupoDe(S.sessao.nome) ? ` · ${esc(S.grupoDe(S.sessao.nome))}` : ''}${nomeNivel() ? ` · <b>${nomeNivel()}</b>` : ''}</div>${titulo ? `<h1>${titulo}</h1>` : ''}</div>
+    <button class="redondo" data-sair aria-label="Sair">${ic('sair')}</button>
+  </header>
+  ${alertaGrupos()}
+  ${S.demo ? '<div class="faixa-demo">Modo demonstração: dados de exemplo, nada é gravado.</div>' : ''}
+  ${off ? `<div class="faixa-off">${ic('nuvem')}<span>${navigator.onLine ? 'Enviando…' : 'Sem internet. O que você marcar vai ser enviado quando a conexão voltar.'}</span></div>` : ''}
+  ${extra}`;
+}
+
+// ---------- entrar
+function telaEntrar(erro = '', digitado = null) {
+  abas.hidden = true;
+  const ultimo = digitado ? digitado.nome : localStorage.getItem('territorio.nome') || '';
+  app.innerHTML = `<main class="tela entrar">
+    <div class="marca"><img src="icons/icon-192.png" width="76" height="76" alt=""><h1>Território</h1>
+      <p class="fraco">As faces do sol, mandadas para a noite, para quem puder ir.</p></div>
+    <form class="cartao form" novalidate>
+      <label>Seu nome<input name="nome" autocomplete="name" autocapitalize="words" required minlength="2" maxlength="40" value="${esc(ultimo)}"></label>
+      <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+      ${erro ? `<p class="erro" role="alert">${esc(erro)}</p>` : ''}
+      <button class="botao grande" type="submit">Entrar</button>
+    </form>
+    ${S.demo ? '<p class="fraco pequeno centro">Demonstração: senha <b>1234</b> para todos, <b>0000</b> para chefes de grupo, <b>9999</b> para responsável pelos territórios, <b>1010</b> para admin master.</p>' : ''}
+  </main>`;
+  const form = $('form', app);
+  (ultimo ? form.senha : form.nome).focus();
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nome = form.nome.value.trim(), senha = form.senha.value;
+    const dig = { nome };
+    if (nome.length < 2) return telaEntrar('Escreva seu nome.', dig);
+    if (!senha) return telaEntrar('Escreva a senha.', dig);
+    $('.erro', form)?.remove();
+    const b = $('button', form); b.disabled = true; b.textContent = 'Entrando…';
+    try {
+      await S.entrar(nome, senha);
+      localStorage.setItem('territorio.nome', nome);
+      ir(location.hash.slice(1) || 'lista', true);
+      lembrarAoAbrir = true; lembrarAdmin();
+    } catch (err) {
+      console.warn(err);
+      telaEntrar(err.code === 'senha' ? 'Senha errada.' : err.code === 'sem-internet' ? 'Sem internet. Para entrar pela primeira vez precisa de conexão.' : 'Não deu para entrar agora. Tente de novo.', dig);
+    }
+  });
+}
+
+// ---------- lista de faces disponíveis
+let filtroBairro = '';
+function telaLista() {
+  const bairros = [...new Set(TERRITORIOS.map((t) => t.bairro))];
+  // lista única: a face mandada para a noite há mais tempo primeiro
+  const fs = [];
+  for (const t of TERRITORIOS) {
+    if (filtroBairro && t.bairro !== filtroBairro) continue;
+    for (const f of facesDo(t)) if (aberta(f.id)) fs.push({ ...f, t, d: S.faces.get(f.id) });
+  }
+  const velha = (f) => (f.d.abertaEm ? f.d.abertaEm.getTime() : -Infinity);
+  fs.sort((a, b) => velha(a) - velha(b));
+  const total = fs.length;
+  return `<main class="tela">
+    ${topo('Faces para a noite')}
+    <section class="destaque"><b>${total}</b><span>${total === 1 ? 'face do sol esperando a noite' : 'faces do sol esperando a noite'}</span></section>
+    ${bairros.length > 1 ? `<div class="chips" role="group" aria-label="Bairro">${['', ...bairros].map((b) => `<button class="chip${b === filtroBairro ? ' sel' : ''}" data-bairro="${esc(b)}" aria-pressed="${b === filtroBairro}">${b ? esc(b) : 'Todos'}</button>`).join('')}</div>` : ''}
+    ${total ? '<p class="fraco pequeno">Primeiro as mandadas para a noite há mais tempo.</p>' : `<div class="vazio">${ic('check', 'ic grande')}<b>Nenhuma face para a noite.</b><span class="fraco">Quando um chefe de grupo mandar uma face do sol para a noite, ela aparece aqui.</span></div>`}
+    ${total ? `<section class="cartao terr">${fs.map((f) => `<div class="face-linha">
+        ${selo(f, 'aberta')}
+        <div class="face-txt"><b>${nomeFace(f)}</b>
+          ${f.entre.length ? `<span class="pequeno">${entreTxt(f)}</span>` : ''}
+          <button class="link-terr" data-ir="mapa/${esc(f.t.id)}">${ic('mapa')} ${esc(f.t.nome)} · ${esc(f.t.bairro)}</button>
+          <span class="pequeno fraco">${ic('lua')} Na noite ${f.d.abertaEm ? haQuanto(f.d.abertaEm) : ''}${f.d.abertaPor ? `, por ${esc(f.d.abertaPor)}${f.d.abertaGrupo ? ` (${esc(f.d.abertaGrupo)})` : ''}` : ''} · última vez: ${quando(f.d.ultima)}</span>
+        </div>
+        <button class="botao" data-fiz="${esc(f.id)}">Fiz</button>
+      </div>`).join('')}</section>` : ''}
+  </main>`;
+}
+
+// ---------- territórios
+function resumo(t) {
+  const fs = facesDo(t), cont = { pode: 0, atencao: 0, nao: 0, nunca: 0 };
+  let abertas = 0;
+  for (const f of fs) { cont[faixa(S.faces.get(f.id))]++; if (aberta(f.id)) abertas++; }
+  return { total: fs.length, cont, abertas };
+}
+function telaTerritorios() {
+  const porBairro = {};
+  for (const t of TERRITORIOS) (porBairro[t.bairro] ||= []).push(t);
+  return `<main class="tela">
+    ${topo('Territórios')}
+    ${legenda()}
+    ${Object.entries(porBairro).map(([b, ts]) => `<h3 class="sec">${esc(b)}</h3>
+      ${ts.map((t) => { const r = resumo(t); return `<button class="cartao terr-item" data-ir="mapa/${esc(t.id)}">
+        <div class="terr-linha"><h2>${esc(t.nome)}</h2>${r.abertas ? `<span class="selo">${r.abertas} para a noite</span>` : ''}</div>
+        <div class="barra" aria-label="${FAIXAS.map(([k, n]) => `${r.cont[k]} ${n.toLowerCase()}`).join(', ')}">${FAIXAS.map(([k]) => r.cont[k] ? `<i class="${k}" style="flex:${r.cont[k]}"></i>` : '').join('')}</div>
+        <span class="pequeno ${designacao(t.id) ? '' : 'livre'}">${designacao(t.id) ? `${ic('bandeira')} ${esc(designacao(t.id).grupo)} · desde ${dataCurta(designacao(t.id).desde)}` : 'Livre · sem grupo'} <span class="fraco">· ${r.total} faces</span></span>
+      </button>`; }).join('')}`).join('')}
+  </main>`;
+}
+const legenda = (comLista = true) => `<div class="legenda">${FAIXAS.map(([k, n, d]) => `<span><i class="${k}"></i><span><b>${n}</b><small>${d}</small></span></span>`).join('')}${comLista ? '<span><i class="aberta"></i><span><b>Para a noite</b><small>face do sol</small></span></span>' : ''}</div>`;
+
+// ---------- mapa de um território
+let selecionando = null; // Set das faces tocadas no registro do dia
+let modoSel = 'feitas'; // 'feitas' (todos) e depois 'noite' (chefe: faces do sol)
+let fixas = new Set(); // no modo noite: as que acabaram de ser feitas e as que já estavam na noite (não mudam)
+/** Classe da face durante o registro do dia. */
+function clsSel(id) {
+  if (fixas.has(id)) return aberta(id) ? 'aberta fixa' : 'feita-hoje fixa';
+  if (selecionando.has(id)) return modoSel === 'feitas' ? 'feita-hoje' : 'aberta';
+  return 'apagada';
+}
+let visao = 'mapa'; // dentro do território: 'mapa' (de cima, como no PDF) ou 'lista' (por rua)
+const alternar = () => `<div class="seg" role="tablist" aria-label="Visão">${[['mapa', 'mapa', 'Mapa'], ['lista', 'lista', 'Lista']].map(([v, i, n]) =>
+  `<button role="tab" data-visao="${v}" aria-selected="${visao === v}">${ic(i)}${n}</button>`).join('')}</div>`;
+const corpo = (t) => (visao === 'mapa' ? `<div class="cartao mapa-cartao">${mapaSVG(t)}</div>` : chipsDeFaces(t));
+
+function mapaSVG(t) {
+  const fs = facesDo(t);
+  const todos = t.quadras.flatMap(pontosDa);
+  const rua = t.rua || RUA; // largura da rua neste mapa
+  const xs = todos.map((p) => p[0]), ys = todos.map((p) => p[1]);
+  const k = Math.max(1, (Math.max(...xs) - Math.min(...xs)) / 420); // escala: mapa grande, traço e letra maiores
+  const m = rua / 2 + 12 * k;
+  const x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m, w = Math.max(...xs) - x0 + m, hh = Math.max(...ys) - y0 + m;
+  const quadras = t.quadras.map((q) => {
+    const p = pontosDa(q), c = centro(p);
+    return `<polygon class="quadra" points="${p.map((v) => v.join(',')).join(' ')}"/><text class="q-rot" x="${c[0]}" y="${c[1]}">${esc(q.id)}</text>`;
+  }).join('');
+  const lados = fs.map((f) => {
+    const q = t.quadras.find((x) => x.id === f.q), c = centro(pontosDa(q));
+    const [a, b] = recolher(f.de, f.ate, c, k);
+    const meio = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dentro = rumo(meio, c, 14 * k);
+    const marcado = selecionando ? selecionando.has(f.id) : aberta(f.id);
+    const cls = selecionando ? clsSel(f.id) : marcado ? 'aberta' : faixa(S.faces.get(f.id));
+    return `<g class="lado ${cls}" data-face="${esc(f.id)}" role="button" tabindex="0" aria-label="${esc(`${f.rua}, lado ${LADO_NOME[ladoDe(f)]}`)}">
+      <line class="toque" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
+      <line class="traco" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
+      <text class="f-rot" x="${dentro[0]}" y="${dentro[1]}" transform="rotate(${angulo(f.de, f.ate)} ${dentro[0]} ${dentro[1]})">${ladoDe(f) === 'impar' ? 'ímpar' : 'par'}</text></g>`;
+  }).join('');
+  // nome da rua no meio da rua (do lado de fora da face); os dois lados da mesma rua caem no mesmo ponto e saem uma vez só
+  const postos = [];
+  const ruas = fs.map((f) => {
+    const q = t.quadras.find((x) => x.id === f.q), c = centro(pontosDa(q));
+    const meio = [(f.de[0] + f.ate[0]) / 2, (f.de[1] + f.ate[1]) / 2], fora = rumo(meio, c, -rua / 2);
+    if (postos.some((p) => p.rua === f.rua && Math.hypot(p.x - fora[0], p.y - fora[1]) < 40 * k)) return '';
+    postos.push({ rua: f.rua, x: fora[0], y: fora[1] });
+    const comp = Math.hypot(f.ate[0] - f.de[0], f.ate[1] - f.de[1]), curto = abreviar(f.rua);
+    const tam = Math.min(12 * k, rua * 0.45,(comp * 0.92) / (curto.length * 0.56));
+    return `<text class="r-rot" x="${fora[0]}" y="${fora[1]}" font-size="${tam.toFixed(1)}" transform="rotate(${angulo(f.de, f.ate)} ${fora[0]} ${fora[1]})">${esc(curto)}</text>`;
+  }).join('');
+  return `<svg class="mapa" viewBox="${x0} ${y0} ${w} ${hh}" style="--k:${k.toFixed(2)}" role="img" aria-label="Mapa do ${esc(t.nome)}">${quadras}${ruas}${lados}</svg>`;
+}
+/** Ângulo do lado, sempre com o texto de pé (entre -90 e 90 graus). */
+function angulo(a, b) { let g = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI; if (g > 90) g -= 180; if (g <= -90) g += 180; return g.toFixed(1); }
+const abreviar = (r) => r.replace(/^Rua /i, 'R. ').replace(/^Avenida /i, 'Av. ').replace(/^Travessa /i, 'Tv. ').replace(/^Alameda /i, 'Al. ');
+const centro = (p) => [p.reduce((s, v) => s + v[0], 0) / p.length, p.reduce((s, v) => s + v[1], 0) / p.length];
+function rumo(de, para, dist) { const dx = para[0] - de[0], dy = para[1] - de[1], n = Math.hypot(dx, dy) || 1; return [de[0] + (dx / n) * dist, de[1] + (dy / n) * dist]; }
+/** Encurta o lado nas pontas e puxa um pouco para dentro, para as faces vizinhas não se encostarem na esquina. */
+function recolher(a, b, c, k = 1) {
+  const enc = Math.min(0.12, (14 * k) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)), d = [b[0] - a[0], b[1] - a[1]];
+  const a2 = [a[0] + d[0] * enc, a[1] + d[1] * enc], b2 = [b[0] - d[0] * enc, b[1] - d[1] * enc];
+  const meio = [(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2], m2 = rumo(meio, c, 5 * k), dx = m2[0] - meio[0], dy = m2[1] - meio[1];
+  return [[a2[0] + dx, a2[1] + dy], [b2[0] + dx, b2[1] + dy]];
+}
+
+function telaMapa(id) {
+  const t = territorio(id);
+  if (!t) return telaTerritorios();
+  const r = resumo(t);
+  const cabeca = `<div class="voltar-linha"><button class="redondo" data-ir="${selecionando ? `mapa/${esc(t.id)}` : 'territorios'}" data-cancelar aria-label="Voltar">${ic('voltar')}</button>
+    <div><h1>${esc(t.nome)}</h1><span class="fraco">${esc(t.bairro)} · ${r.total} faces · ${r.abertas} para a noite</span></div></div>`;
+  if (selecionando) {
+    return `<main class="tela mapa-tela selecionando">
+      ${cabeca}
+      ${modoSel === 'feitas'
+        ? '<div class="instrucao feitas"><b>Toque nas faces que foram feitas hoje.</b><span>Só elas ganham a data de hoje. As outras ficam como estão.</span></div>'
+        : `<div class="instrucao">${ic('lua', 'ic grande')}<div><b>Alguma face do sol para mandar para a noite?</b><span>Toque nas faces que não deu para fazer por causa do sol. Se não tiver nenhuma, toque em "Nenhuma".</span></div></div>`}
+      ${alternar()}
+      ${corpo(t)}
+    </main>
+    <div class="rodape-fixo">
+      ${modoSel === 'feitas'
+        ? `<div class="dupla"><button class="botao claro" data-cancelar-saida>Cancelar</button><button class="botao verde" data-salvar-saida ${selecionando.size ? '' : 'disabled'}>${ic('check')} Salvar · ${plural(selecionando.size, 'feita', 'feitas')}</button></div>`
+        : `<div class="dupla"><button class="botao claro" data-cancelar-saida>Nenhuma</button><button class="botao" data-salvar-saida ${selecionando.size ? '' : 'disabled'}>${ic('lua')} Mandar ${selecionando.size ? `${selecionando.size} ` : ''}para a noite</button></div>`}
+    </div>`;
+  }
+  return `<main class="tela mapa-tela">
+    ${topo('', cabeca)}
+    <div class="designado ${designacao(t.id) ? '' : 'livre'}">${ic('bandeira')}<span>${designacao(t.id) ? `Designado ao <b>${esc(designacao(t.id).grupo)}</b> desde ${dataCurta(designacao(t.id).desde)} (${haQuanto(designacao(t.id).desde)})` : 'Livre: não está designado a nenhum grupo'}</span>${admin() ? '<button class="mini azul" data-ir="designar">Mudar</button>' : ''}</div>
+    ${podeRegistrar(t.id) ? `<button class="botao grande verde" data-saida="${esc(t.id)}">${ic('check')} Marcar as faces feitas hoje</button>` : podeMarcar(t.id) ? '<p class="aviso-terr">Toque numa face para marcar que pregou nela.</p>' : `<p class="aviso-terr">${designacao(t.id) ? `Este território é do <b>${esc(designacao(t.id).grupo)}</b>.` : 'Este território não está designado a nenhum grupo.'} Aqui você só marca as faces que estiverem na noite (azul).</p>`}
+    ${alternar()}
+    ${corpo(t)}
+    ${legenda()}
+    <p class="fraco pequeno centro">Toque numa face para ver quando foi pregada pela última vez.</p>
+  </main>`;
+}
+/** Faces do território agrupadas por rua (o jeito que se procura na rua). */
+function chipsDeFaces(t) {
+  const porRua = new Map();
+  for (const f of facesDo(t)) { if (!porRua.has(f.rua)) porRua.set(f.rua, []); porRua.get(f.rua).push(f); }
+  const ruas = [...porRua.entries()].sort((x, y) => x[0].localeCompare(y[0], 'pt-BR'));
+  return `<section class="cartao quadras">${ruas.map(([rua, fs]) => `<div class="rua-bloco"><h3 class="rua-nome">${esc(rua)}</h3>
+    ${fs.sort((x, y) => ladoDe(x).localeCompare(ladoDe(y)) || entreTxt(x).localeCompare(entreTxt(y), 'pt-BR')).map((f) => {
+      const d = S.faces.get(f.id), marcado = selecionando ? selecionando.has(f.id) : aberta(f.id);
+      const cls = selecionando ? clsSel(f.id) : marcado ? 'aberta' : faixa(d);
+      const estado = selecionando
+        ? (fixas.has(f.id) ? (aberta(f.id) ? 'já está na noite' : 'feita hoje') : marcado ? (modoSel === 'feitas' ? 'feita hoje' : '🌙 vai para a noite') : modoSel === 'noite' ? '☀️ face do sol?' : '')
+        : marcado ? 'para a noite' : d?.ultima ? quando(d.ultima) : 'sem registro';
+      return `<button class="face-btn${marcado ? ' marcado' : ''}" data-face="${esc(f.id)}" aria-pressed="${!!marcado}">
+        ${selo(f, cls)}<span class="face-txt"><span>${entreTxt(f) || nomeFace(f)}</span>${estado ? `<span class="pequeno fraco">${estado}</span>` : ''}</span></button>`;
+    }).join('')}</div>`).join('')}</section>`;
+}
+
+const chaveDia = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const deChaveDia = (k) => { const [a, m, d] = k.split('-').map(Number); return new Date(a, m - 1, d); };
+const relativo = (d) => { const n = dias(d); return n === 0 ? 'hoje' : n === 1 ? 'ontem' : `${n} dias atrás`; };
+
+function folhaFace(id) {
+  const f = face(id), t = territorio(f.t), d = S.faces.get(id);
+  const naLista = d?.status === 'aberta';
+  const hoje = new Date(), minimo = new Date(hoje.getFullYear() - 1, hoje.getMonth(), hoje.getDate());
+  let dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const extras = [], chefe = podeRegistrar(f.t);
+  if (chefe && d && 'antesUltima' in d && d.feitaPor) extras.push(`<button class="botao claro perigo-txt" data-acao="desfazer">Desfazer o registro de ${esc(d.feitaPor)} (${dataCurta(d.ultima)})</button>`);
+  if (chefe) extras.push(naLista ? '<button class="botao claro" data-acao="tirar">Tirar da noite (sem marcar feita)</button>' : `<button class="botao claro azul-txt" data-acao="colocar">${ic('lua')} Mandar para a noite (face do sol)</button>`);
+  if (admin()) extras.push(`<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button>`);
+  folha(`<div class="folha-topo">${selo(f, naLista ? 'aberta' : faixa(d), 'grande')}<div><h2>${nomeFace(f)}</h2>${f.entre.length ? `<div>${entreTxt(f)}</div>` : ''}<span class="fraco">${esc(t.nome)} · ${esc(t.bairro)}</span></div></div>
+    <dl class="dados">
+      <dt>Última vez pregada</dt><dd>${d?.ultima ? `${quando(d.ultima)}${d.feitaPor ? ` · ${esc(d.feitaPor)}` : ''}` : 'Sem registro'}</dd>
+      ${naLista ? `<dt>Para a noite</dt><dd>${haQuanto(d.abertaEm)}${d.abertaPor ? `, por ${esc(d.abertaPor)}${d.abertaGrupo ? ` (${esc(d.abertaGrupo)})` : ''}` : ''}</dd>` : ''}
+    </dl>
+    ${podeMarcar(f.t) || naLista ? '' : `<p class="aviso-terr">Esta face é de um território ${designacao(f.t) ? `do <b>${esc(designacao(f.t).grupo)}</b>` : 'sem grupo'}. Você pode marcar quando ela for mandada para a noite.</p>`}
+    <div class="preguei" ${podeMarcar(f.t) || naLista ? '' : 'hidden'}>
+      <b>Quando você pregou nesta face?</b>
+      <div class="passo">
+        <button class="redondo grande" data-dia="-1" aria-label="Um dia antes">${ic('voltar')}</button>
+        <label class="data"><input type="date" data-data min="${chaveDia(minimo)}" max="${chaveDia(hoje)}" value="${chaveDia(dia)}" aria-label="Dia em que pregou"><span data-rel>hoje</span></label>
+        <button class="redondo grande" data-dia="1" aria-label="Um dia depois" disabled>${ic('avancar')}</button>
+      </div>
+      <button class="botao grande" data-acao="preguei">${ic('check')} Preguei nesta face</button>
+    </div>
+    ${extras.join('')}
+    <button class="botao claro" data-fechar>Fechar</button>`, (el) => {
+    const entrada = $('[data-data]', el), rel = $('[data-rel]', el), mais = $('[data-dia="1"]', el), menos = $('[data-dia="-1"]', el);
+    const mostrar = () => {
+      if (dia > hoje) dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+      if (dia < minimo) dia = new Date(minimo);
+      entrada.value = chaveDia(dia); rel.textContent = relativo(dia);
+      mais.disabled = chaveDia(dia) === chaveDia(hoje); menos.disabled = chaveDia(dia) === chaveDia(minimo);
+    };
+    el.querySelectorAll('[data-dia]').forEach((b) => b.addEventListener('click', () => { dia = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate() + Number(b.dataset.dia)); mostrar(); }));
+    entrada.addEventListener('change', () => { if (entrada.value) dia = deChaveDia(entrada.value); mostrar(); });
+    mostrar();
+    el.querySelectorAll('[data-acao]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.acao;
+      fechar();
+      if (a === 'preguei') {
+        const corrigindo = chefe && d?.ultima && dia <= d.ultima;
+        if (S.preguei(id, dia, chefe)) avisar(corrigindo ? `Data corrigida: ${relativo(dia)}.` : `Anotado: ${relativo(dia)}. Obrigado!`, 'ok');
+        else avisar(`Essa face já tem um registro mais recente (${dataCurta(d.ultima)}). Nada mudou.`);
+      }
+      if (a === 'desfazer') { if (S.desfazer(id)) avisar('Registro desfeito.', 'ok'); }
+      if (a === 'tirar') { S.tirarDaLista(id); avisar('Face tirada da noite.'); }
+      if (a === 'colocar') { S.colocarNaLista(id); avisar('Face do sol mandada para a noite.', 'ok'); }
+      if (a === 'lado') { const novo = ladoDe(f) === 'impar' ? 'par' : 'impar'; S.trocarLado(id, novo); avisar(`Agora é lado ${LADO_NOME[novo]}.`, 'ok'); }
+    }));
+  });
+}
+
+function salvarSaida(tId) {
+  const ids = [...selecionando];
+  if (!ids.length) return;
+  if (modoSel === 'feitas') {
+    S.marcarFeitas(tId, ids);
+    avisar(`${plural(ids.length, 'face feita', 'faces feitas')} hoje. Obrigado!`, 'ok');
+    if (podeRegistrar(tId)) {
+      // chefe: em seguida, a pergunta das faces do sol
+      modoSel = 'noite';
+      fixas = new Set([...ids, ...facesDo(territorio(tId)).map((f) => f.id).filter(aberta)]);
+      selecionando = new Set();
+      render(); scrollTo(0, 0);
+      return;
+    }
+  } else {
+    S.mandarParaNoite(tId, ids);
+    avisar(`${plural(ids.length, 'face do sol mandada', 'faces do sol mandadas')} para a noite.`, 'ok');
+  }
+  selecionando = null;
+  render();
+}
+
+// ---------- histórico
+let historico = null;
+function telaHistorico() {
+  if (historico === null) {
+    S.carregarRegistros().then((r) => { historico = r; if (rota === 'historico') render(); }).catch((e) => { console.warn(e); historico = []; if (rota === 'historico') render(); });
+  }
+  const linhas = (historico || []).map((r) => {
+    const quem = `<b>${esc(r.nome)}</b>${r.grupo ? ` <span class="fraco">(${esc(r.grupo)})</span>` : ''}`;
+    const nome = (id) => { const f = face(id); return f ? `${esc(f.rua)} (${LADO_NOME[ladoDe(f)]})` : esc(id); };
+    let txt = '';
+    if (r.acao === 'saida') txt = `marcou ${plural(r.feitas?.length || 0, 'face feita', 'faces feitas')} no ${esc(territorio(r.territorio)?.nome || `território ${r.territorio}`)}${r.faces?.length ? ` e ${r.faces.length} para a noite` : ''}`;
+    else if (r.acao === 'feita') { const dia = r.dia?.toDate ? r.dia.toDate() : r.dia ? new Date(r.dia) : null; txt = `pregou em ${(r.faces || []).map(nome).join(', ')}${dia && dias(dia) > 0 ? ` (no dia ${dataCurta(dia)})` : ''}`; }
+    else if (r.acao === 'tirada') txt = `tirou da noite ${(r.faces || []).map(nome).join(', ')}`;
+    else if (r.acao === 'designado') txt = `designou o ${esc(territorio(r.territorio)?.nome || `território ${r.territorio}`)}${r.para ? ` ao ${esc(r.para)}` : ''} (histórico zerado)`;
+    else if (r.acao === 'noite') txt = `mandou para a noite ${(r.faces || []).map(nome).join(', ')}`;
+    else if (r.acao === 'desfeito') txt = `desfez o registro${r.de ? ` de ${esc(r.de)}` : ''} em ${(r.faces || []).map(nome).join(', ')}`;
+    else if (r.acao === 'revogado') txt = `revogou o ${esc(territorio(r.territorio)?.nome || `território ${r.territorio}`)}${r.de ? ` do ${esc(r.de)}` : ''}`;
+    return `<li><div>${quem} ${txt}</div><span class="fraco pequeno">${r.em ? `${haQuanto(r.em)} · ${r.em.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</span></li>`;
+  }).join('');
+  return `<main class="tela">
+    ${topo('Histórico')}
+    ${historico === null ? '<p class="fraco centro">Carregando…</p>' : linhas ? `<ul class="cartao historico">${linhas}</ul>` : '<p class="fraco centro">Nada registrado ainda.</p>'}
+    ${historico ? '<button class="botao claro" data-recarregar>Atualizar</button>' : ''}
+  </main>`;
+}
+
+// ---------- relatório do mês (todos mandam o seu; leem os dos outros: chefe de grupo, admin master e o responsável marcado como chefe)
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMes = (m) => MESES[Number(m.slice(5, 7)) - 1];
+const Mes = (m) => nomeMes(m)[0].toUpperCase() + nomeMes(m).slice(1);
+function mesesDoRelatorio() {
+  const h = new Date();
+  return [S.mesDe(new Date(h.getFullYear(), h.getMonth() - 1, 1)), S.mesDe(h)]; // o anterior (padrão) e o atual
+}
+const SEM_GRUPO = '__sem_grupo__';
+let relMes = null, relVisao = 'meu';
+// relEstado.fase: carregando | form | enviando | pendente (só no celular) | enviado (servidor confirmou) | erro-leitura
+let relEstado = null;
+function carregarMeuRelatorio() {
+  const mes = relMes;
+  relEstado = { mes, fase: 'carregando' };
+  S.meuRelatorio(mes).then((r) => {
+    if (relEstado?.mes !== mes || relEstado.fase !== 'carregando') return;
+    relEstado = r ? { mes, fase: r.pendente ? 'pendente' : 'enviado', dados: r } : { mes, fase: 'form' };
+    if (rota === 'relatorio') render();
+  }).catch((e) => {
+    console.warn('relatório', e);
+    if (relEstado?.mes !== mes || relEstado.fase !== 'carregando') return;
+    relEstado = e.code === 'permission-denied' ? { mes, fase: 'erro-leitura' } : { mes, fase: 'form' }; // sem internet e sem nada guardado: deixa preencher
+    if (rota === 'relatorio') render();
+  });
+}
+// guardado só no celular: quando a internet voltar, confere de novo no servidor
+addEventListener('online', () => { if (relEstado?.fase === 'pendente' && !relEstado.confirmando) { relEstado = null; if (rota === 'relatorio') render(); } });
+
+function telaRelatorio() {
+  const meses = mesesDoRelatorio();
+  if (!relMes || !meses.includes(relMes)) relMes = meses[0];
+  const chefe = veRelatorios();
+  const seg = (lista, atual, attr) => `<div class="seg" role="group">${lista.map(([v, n]) => `<button type="button" ${attr}="${v}" aria-pressed="${v === atual}">${n}</button>`).join('')}</div>`;
+  const topoRel = `${topo('Relatório')}
+    ${chefe ? seg([['meu', 'Meu relatório'], ['grupo', master() ? 'Dos grupos' : 'Do meu grupo']], relVisao, 'data-rel-visao') : ''}
+    ${seg(meses.map((m) => [m, Mes(m)]), relMes, 'data-rel-mes')}`;
+  if (chefe && relVisao === 'grupo') return `<main class="tela">${topoRel}${blocoDoGrupo()}</main>`;
+  if (!relEstado || relEstado.mes !== relMes) carregarMeuRelatorio();
+  const e = relEstado, m = nomeMes(relMes);
+  if (e.fase === 'carregando') return `<main class="tela">${topoRel}<p class="fraco centro">Carregando…</p></main>`;
+  if (e.fase === 'erro-leitura') {
+    return `<main class="tela">${topoRel}<section class="cartao bloco erro-card" role="alert"><h2>Não deu para abrir o seu relatório</h2>
+      <p>Saia do app e entre de novo. Se continuar, avise o chefe do seu grupo.</p><button class="botao" data-rel-tentar>Tentar de novo</button></section></main>`;
+  }
+  if (['enviando', 'pendente', 'enviado'].includes(e.fase)) {
+    const r = e.dados;
+    const quando = r.enviadoEm ? `${dataCurta(r.enviadoEm)} às ${r.enviadoEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+    const cab = {
+      enviado: `${ic('check', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Relatório de ${m} enviado</h2><span>Enviado por <b>${esc(r.nome)}</b>${quando ? ` em ${quando}` : ''}</span></div>`,
+      pendente: `${ic('nuvem', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Relatório de ${m} guardado no celular</h2><span><b>Ainda não foi enviado.</b> Vai enviar sozinho quando a internet voltar. Não precisa fazer de novo.</span></div>`,
+      enviando: `${ic('relogio', 'ic grande')}<div><h2 tabindex="-1" data-foco-comp>Enviando o relatório de ${m}…</h2><span>Espere um pouco. Se a internet estiver fraca, ele fica guardado e vai sozinho.</span></div>`,
+    }[e.fase];
+    return `<main class="tela">${topoRel}
+      <section class="cartao comprovante ${e.fase}" role="status" aria-live="polite">
+        <div class="comp-topo">${cab}</div>
+        <dl class="dados">
+          <dt>Participou no ministério</dt><dd>${r.participou ? 'Sim' : 'Não'}</dd>
+          <dt>Estudos bíblicos</dt><dd>${r.estudos}</dd>
+          <dt>Horas</dt><dd>${r.horas ?? '—'}</dd>
+        </dl>
+        ${e.fase === 'enviando' ? '' : '<button class="botao claro" data-rel-corrigir>Corrigir</button>'}
+      </section>
+    </main>`;
+  }
+  // formulário (novo, corrigindo ou depois de uma recusa)
+  const v = e.dados && (e.editando || e.erroEnvio) ? e.dados : { participou: true, estudos: 0, horas: null };
+  const desl = v.participou ? '' : 'disabled';
+  return `<main class="tela">${topoRel}
+    ${e.erroEnvio ? '<div class="alerta-forte" role="alert"><div><b>Não foi enviado.</b><span>O servidor não aceitou. Confira e toque em Enviar de novo. Se continuar, saia do app e entre de novo.</span></div></div>' : ''}
+    <form class="cartao form rel" data-form="relatorio" data-chave="relatorio-${relMes}-${e.editando ? 'corrigir' : 'novo'}" novalidate>
+      <label class="check-grande"><input type="checkbox" name="participou" ${v.participou ? 'checked' : ''}><span>Participei de alguma forma no ministério durante o mês</span></label>
+      <div class="campo">
+        <label for="rel-estudos">Estudos bíblicos</label>
+        <div class="passo">
+          <button type="button" class="redondo grande sinal" data-rel-passo="-1" aria-label="Um estudo a menos" ${desl}>−</button>
+          <input id="rel-estudos" name="estudos" inputmode="numeric" autocomplete="off" value="${v.participou ? v.estudos : 0}" aria-describedby="rel-erro-estudos" ${desl}>
+          <button type="button" class="redondo grande sinal" data-rel-passo="1" aria-label="Um estudo a mais" ${desl}>+</button>
+        </div>
+        <p class="erro" id="rel-erro-estudos" aria-live="polite"></p>
+      </div>
+      <div class="campo">
+        <label for="rel-horas">Horas <span class="fraco">(se for pioneiro/a)</span></label>
+        <input id="rel-horas" name="horas" inputmode="numeric" autocomplete="off" value="${v.participou ? v.horas ?? '' : ''}" placeholder="Deixe vazio se não for" aria-describedby="rel-erro-horas" ${desl}>
+        <p class="erro" id="rel-erro-horas" aria-live="polite"></p>
+      </div>
+      <p class="fraco pequeno" data-rel-dica ${v.participou ? 'hidden' : ''}>Quem não participou não informa estudos nem horas.</p>
+      <button class="botao grande" type="submit">${ic('check')} Enviar relatório de ${m}</button>
+      ${e.editando ? '<button type="button" class="botao claro" data-rel-cancelar>Cancelar</button>' : ''}
+    </form>
+  </main>`;
+}
+
+// visão do chefe / master: lê o mês inteiro e separa por grupo pelo CADASTRO (assim ninguém some por ter mandado sem grupo)
+let relLista = null; // { mes, lista: [] | null, erro }
+let relGrupoEscolhido = null;
+function blocoDoGrupo() {
+  const grupos = S.cadastro.grupos;
+  let g = meuGrupo(), escolha = '';
+  if (master()) {
+    const opcoes = [...grupos, SEM_GRUPO];
+    if (!opcoes.includes(relGrupoEscolhido)) relGrupoEscolhido = opcoes[0];
+    g = relGrupoEscolhido;
+    escolha = `<div class="chips" role="group" aria-label="Grupo">${opcoes.map((x) => `<button class="chip${x === g ? ' sel' : ''}" data-rel-grupo="${esc(x)}" aria-pressed="${x === g}">${x === SEM_GRUPO ? 'Sem grupo' : esc(x)}</button>`).join('')}</div>`;
+  }
+  if (!g) return '<p class="aviso-terr">Seu nome não está em nenhum grupo do cadastro. Peça ao responsável pelos territórios para colocar você no seu grupo.</p>';
+  if (!relLista || relLista.mes !== relMes) {
+    const mes = relMes;
+    relLista = { mes, lista: null, erro: false };
+    S.relatoriosDoMes(mes).then((l) => { if (relLista?.mes === mes) { relLista.lista = l; if (rota === 'relatorio') render(); } })
+      .catch((e) => { console.warn(e); if (relLista?.mes === mes) { relLista.erro = true; if (rota === 'relatorio') render(); } });
+  }
+  if (relLista.erro) return `${escolha}<section class="cartao bloco erro-card" role="alert"><h2>Não deu para carregar os relatórios</h2><p>Confira a internet. Se continuar, saia do app e entre de novo.</p><button class="botao" data-rel-atualizar>Tentar de novo</button></section>`;
+  if (!relLista.lista) return `${escolha}<p class="fraco centro">Carregando…</p>`;
+  const todos = relLista.lista;
+  const chaveDe = (p) => S.chaveNome(p.nome);
+  const doCadastro = new Set(S.cadastro.pessoas.filter((p) => grupos.includes(p.grupo)).map(chaveDe));
+  let recebidos, faltam = [];
+  if (g === SEM_GRUPO) {
+    recebidos = todos.filter((r) => !doCadastro.has(r.chave));
+  } else {
+    const membros = S.cadastro.pessoas.filter((p) => p.grupo === g);
+    const chavesG = new Set(membros.map(chaveDe));
+    recebidos = todos.filter((r) => chavesG.has(r.chave) || (r.grupo === g && !doCadastro.has(r.chave)));
+    const enviaram = new Set(todos.map((r) => r.chave));
+    faltam = membros.filter((p) => !enviaram.has(chaveDe(p))).map((p) => p.nome).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  }
+  recebidos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const tot = recebidos.reduce((s, r) => ({ est: s.est + (r.estudos || 0), hor: s.hor + (r.horas || 0), part: s.part + (r.participou ? 1 : 0) }), { est: 0, hor: 0, part: 0 });
+  const titulo = g === SEM_GRUPO ? 'Sem grupo (fora do cadastro)' : esc(g);
+  return `${escolha}<section class="cartao bloco">
+      <div class="terr-linha"><h2>${titulo} · ${nomeMes(relMes)}</h2><span class="selo">${plural(recebidos.length, 'recebido', 'recebidos')}</span></div>
+      ${g === SEM_GRUPO ? '<p class="fraco pequeno">Quem mandou o relatório com um nome que não está no cadastro. Cadastre a pessoa no grupo certo (aba Cadastro) que ela passa a aparecer lá.</p>' : ''}
+      ${recebidos.length ? `<p class="fraco pequeno">${tot.part} participaram · ${plural(tot.est, 'estudo', 'estudos')} · ${plural(tot.hor, 'hora', 'horas')}</p>
+      <ul class="cad-lista">${recebidos.map((r) => `<li><span class="cad-nome">${esc(r.nome)}<small class="fraco">${r.participou ? 'Participou' : 'Não participou'} · ${plural(r.estudos, 'estudo', 'estudos')}${r.horas ? ` · ${plural(r.horas, 'hora', 'horas')}` : ''}</small></span></li>`).join('')}</ul>` : `<p class="fraco">${g === SEM_GRUPO ? 'Nenhum relatório fora do cadastro.' : 'Ninguém do grupo enviou ainda.'}</p>`}
+    </section>
+    ${faltam.length ? `<section class="cartao bloco"><h2>Ainda não enviaram</h2><ul class="cad-lista">${faltam.map((n) => `<li><span class="cad-nome">${esc(n)}</span></li>`).join('')}</ul></section>` : ''}
+    <button class="botao claro" data-rel-atualizar>Atualizar</button>`;
+}
+
+/** Confere os campos; devolve os valores ou null (e mostra a mensagem ao lado do campo). */
+function lerFormRelatorio(f) {
+  const participou = f.participou.checked;
+  if (!participou) return { mes: relMes, participou: false, estudos: 0, horas: null };
+  const est = f.estudos.value.trim(), hor = f.horas.value.trim();
+  const estOk = /^\d{1,2}$/.test(est), horOk = hor === '' || (/^\d{1,3}$/.test(hor) && +hor >= 1 && +hor <= 300);
+  document.getElementById('rel-erro-estudos').textContent = estOk ? '' : 'Use um número inteiro de 0 a 99.';
+  document.getElementById('rel-erro-horas').textContent = horOk ? '' : 'Deixe vazio ou use um número inteiro de 1 a 300.';
+  f.estudos.setAttribute('aria-invalid', String(!estOk));
+  f.horas.setAttribute('aria-invalid', String(!horOk));
+  if (!estOk || !horOk) { (estOk ? f.horas : f.estudos).focus(); return null; }
+  return { mes: relMes, participou: true, estudos: +est, horas: hor === '' ? null : +hor };
+}
+/** "Não participei": zera e desliga estudos e horas. Também roda depois de cada redesenho. */
+function sincronizarParticipou(f) {
+  const sim = f.participou.checked;
+  for (const el of [f.estudos, f.horas, ...f.querySelectorAll('[data-rel-passo]')]) el.disabled = !sim;
+  if (!sim) { f.estudos.value = '0'; f.horas.value = ''; f.querySelectorAll('.erro').forEach((x) => { x.textContent = ''; }); }
+  f.querySelector('[data-rel-dica]').hidden = sim;
+}
+document.addEventListener('change', (e) => {
+  const c = e.target.closest('[data-form="relatorio"] input[name="participou"]');
+  if (c) sincronizarParticipou(c.form);
+});
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-form="relatorio"]');
+  if (!f) return;
+  e.preventDefault();
+  const v = lerFormRelatorio(f);
+  if (!v) return;
+  limparAvisos();
+  const { dados, confirmacao } = S.enviarRelatorio(v);
+  const mes = v.mes;
+  const focar = () => $('[data-foco-comp]', app)?.focus({ preventScroll: true });
+  relEstado = { mes, fase: navigator.onLine ? 'enviando' : 'pendente', dados, confirmando: true };
+  relLista = null;
+  render(); scrollTo(0, 0); focar();
+  // internet fraca: depois de 10 s sem resposta, mostra que ficou guardado no celular (e libera o Corrigir)
+  const prazo = setTimeout(() => {
+    if (relEstado?.dados === dados && relEstado.fase === 'enviando') { relEstado = { ...relEstado, fase: 'pendente' }; if (rota === 'relatorio') { render(); focar(); } }
+  }, 10000);
+  confirmacao.then(() => {
+    clearTimeout(prazo);
+    if (relEstado?.mes !== mes || relEstado.dados !== dados) return;
+    relEstado = { mes, fase: 'enviado', dados };
+    if (rota === 'relatorio') { render(); focar(); }
+    avisar(`Relatório de ${nomeMes(mes)} enviado. Obrigado!`, 'ok');
+  }).catch((err) => {
+    clearTimeout(prazo);
+    console.warn('relatório recusado', err);
+    if (relEstado?.mes !== mes || relEstado.dados !== dados) return;
+    limparAvisos();
+    relEstado = { mes, fase: 'form', editando: true, dados, erroEnvio: true };
+    if (rota === 'relatorio') { render(); scrollTo(0, 0); $('.alerta-forte', app)?.setAttribute('tabindex', '-1'); $('.alerta-forte', app)?.focus({ preventScroll: true }); }
+  });
+});
+
+// ---------- admin: designar território e cadastro
+function telaDesignacoes() {
+  const des = S.cadastro.designacoes || {};
+  const livres = TERRITORIOS.filter((t) => !des[t.id]);
+  const grupos = S.cadastro.grupos;
+  return `<main class="tela">
+    ${topo('Designações')}
+    ${grupos.length ? '' : '<p class="fraco">Cadastre os grupos na aba Cadastro primeiro.</p>'}
+    ${grupos.map((g) => {
+      const ts = TERRITORIOS.filter((t) => des[t.id]?.grupo === g);
+      return `<section class="cartao bloco ${ts.length ? '' : 'sem-terr'}">
+        <div class="terr-linha"><h2>${esc(g)}</h2><span class="${ts.length ? 'selo' : 'selo vermelho'}">${ts.length ? plural(ts.length, 'território', 'territórios') : 'SEM TERRITÓRIO'}</span></div>
+        ${ts.length ? `<ul class="cad-lista">${ts.map((t) => `<li><span class="cad-nome">${esc(t.nome)}<small class="fraco">${esc(t.bairro)} · desde ${dataCurta(des[t.id].desde)} (${haQuanto(des[t.id].desde)})</small></span>
+          <button class="mini" data-revogar="${esc(t.id)}">Revogar</button></li>`).join('')}</ul>` : ''}
+        <button class="botao ${ts.length ? 'claro' : ''}" data-designar-grupo="${esc(g)}">${ic('mais')} Designar território</button>
+      </section>`;
+    }).join('')}
+    <section class="cartao bloco"><h2>Territórios livres</h2>
+      ${livres.length ? `<ul class="cad-lista">${livres.map((t) => `<li><span class="cad-nome">${esc(t.nome)}<small class="fraco">${esc(t.bairro)}</small></span></li>`).join('')}</ul>` : '<p class="fraco">Todos os territórios estão designados.</p>'}
+    </section>
+  </main>`;
+}
+function escolherTerritorio(g) {
+  const des = S.cadastro.designacoes || {};
+  const ordem = [...TERRITORIOS].sort((a, b) => (!!des[a.id] - !!des[b.id]) || a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+  folha(`<h2>Designar ao ${esc(g)}</h2><p class="fraco pequeno">Escolha o território.</p>
+    <div class="escolha">${ordem.map((t) => `<button class="face-btn" data-escolher="${esc(t.id)}"><span class="face-txt"><b>${esc(t.nome)}</b><span class="pequeno fraco">${esc(t.bairro)} · ${des[t.id] ? `com o ${esc(des[t.id].grupo)}` : 'livre'}</span></span></button>`).join('')}</div>
+    <button class="botao claro" data-fechar>Cancelar</button>`, (el) => {
+    el.querySelectorAll('[data-escolher]').forEach((b) => b.addEventListener('click', () => confirmarDesignacao(b.dataset.escolher, g)));
+  });
+}
+function confirmarDesignacao(tId, g) {
+  const t = territorio(tId), antes = designacao(tId)?.grupo;
+  folha(`<h2>Designar o ${esc(t.nome)} ao ${esc(g)}?</h2>
+    ${antes && antes !== g ? `<p>Ele sai do <b>${esc(antes)}</b>.</p>` : ''}
+    <p class="fraco">O histórico do território zera: todas as faces ficam cinza (sem registro) e saem da lista.</p>
+    <button class="botao grande" data-confirma>Designar</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    $('[data-confirma]', f).addEventListener('click', () => { fechar(); S.designarPara(tId, g); avisar(`${t.nome} designado ao ${g}.`, 'ok'); });
+  });
+}
+function confirmarRevogar(tId) {
+  const t = territorio(tId), g = designacao(tId)?.grupo;
+  const sobra = TERRITORIOS.filter((x) => x.id !== tId && designacao(x.id)?.grupo === g).length;
+  folha(`<h2>Revogar o ${esc(t.nome)} do ${esc(g)}?</h2>
+    ${sobra ? '' : `<p class="erro">O ${esc(g)} vai ficar sem nenhum território, e o grupo não pode pregar assim.</p>`}
+    <p class="fraco">O território fica livre. O histórico das faces continua.</p>
+    <button class="botao grande perigo" data-confirma>Revogar</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    $('[data-confirma]', f).addEventListener('click', () => { fechar(); S.revogar(tId); avisar(`${t.nome} agora está livre.`); });
+  });
+}
+
+// lembrete forte para o admin: ao abrir, ao voltar para o app e a cada meia hora (no máximo a cada 3 h), com notificação no celular
+const LEMBRETE = 'territorio.lembrete', INTERVALO = 3 * 3600e3;
+let lembrarAoAbrir = true; // ao abrir o app e ao entrar, sempre (assim que o cadastro estiver carregado)
+async function lembrarAdmin(forcar = false) {
+  if (!S.sessao || !admin()) return;
+  const sem = gruposSem();
+  if (!sem.length) return;
+  if (lembrarAoAbrir) { lembrarAoAbrir = false; forcar = true; }
+  if (!forcar && Date.now() - (+localStorage.getItem(LEMBRETE) || 0) < INTERVALO) return;
+  localStorage.setItem(LEMBRETE, String(Date.now()));
+  const corpo = `${sem.join(', ')} ${sem.length === 1 ? 'está' : 'estão'} sem território designado. Nenhum grupo pode pregar sem território.`;
+  const curto = sem.length === 1 ? 'Nenhum grupo pode pregar sem território designado.' : corpo;
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      const op = { body: corpo, tag: 'sem-territorio', renotify: true, requireInteraction: true, icon: 'icons/icon-192.png', data: { url: './index.html#designar' } };
+      if (reg) await reg.showNotification('Grupo sem território!', op); else new Notification('Grupo sem território!', op);
+    } catch (e) { console.warn('notificação', e); }
+  }
+  if (document.visibilityState === 'visible' && !sobre.className) {
+    folha(`<div class="alerta-forte grande-alerta">${ic('alerta', 'ic grande')}<div><b>${sem.length === 1 ? `${esc(sem[0])} está sem território!` : 'Grupos sem território!'}</b><span>${esc(curto)}</span></div></div>
+      <button class="botao grande" data-ir-designar>Designar agora</button><button class="botao claro" data-fechar>Depois</button>`, (f) => {
+      $('[data-ir-designar]', f).addEventListener('click', () => { fechar(); ir('designar'); });
+    });
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lembrarAdmin(); });
+setInterval(() => lembrarAdmin(), 30 * 60e3);
+
+function telaCadastro() {
+  const { grupos, pessoas } = S.cadastro;
+  const ordem = pessoas.map((p, i) => ({ ...p, i })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  const opcoes = (atual) => `<option value="">Sem grupo</option>${grupos.map((g) => `<option${g === atual ? ' selected' : ''}>${esc(g)}</option>`).join('')}`;
+  const blocos = [...grupos, ''].map((g) => {
+    const ps = g ? ordem.filter((p) => p.grupo === g) : ordem.filter((p) => !grupos.includes(p.grupo));
+    if (!ps.length) return '';
+    return `<h3 class="rua-nome">${g ? esc(g) : 'Sem grupo'} <span class="fraco pequeno">· ${ps.length}</span></h3>
+      <ul class="cad-lista">${ps.map((p) => `<li><span class="cad-nome">${esc(p.nome)}</span>
+        <label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-chefe="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
+        <select data-mudar-grupo="${p.i}" aria-label="Grupo de ${esc(p.nome)}">${opcoes(p.grupo)}</select>
+        <button class="mini" data-tirar-pessoa="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button></li>`).join('')}</ul>`;
+  }).join('');
+  return `<main class="tela">
+    ${topo('Cadastro')}
+    <section class="cartao bloco">
+      <h2>Grupos</h2>
+      ${grupos.length ? `<ul class="cad-lista">${grupos.map((g) => `<li><span class="cad-nome">${esc(g)}</span><span class="fraco pequeno">${plural(pessoas.filter((p) => p.grupo === g).length, 'pessoa', 'pessoas')}</span>
+        <button class="mini" data-tirar-grupo="${esc(g)}">Remover</button></li>`).join('')}</ul>` : '<p class="fraco">Nenhum grupo ainda.</p>'}
+      <form class="linha-form" data-form="grupo"><input name="grupo" placeholder="Nome do grupo" maxlength="40" autocapitalize="words"><button class="botao">Adicionar</button></form>
+    </section>
+    <section class="cartao bloco">
+      <h2>Pessoas</h2>
+      <p class="fraco pequeno">Quando a pessoa entra no app com o mesmo nome, o grupo dela aparece sozinho. Marque <b>chefe</b> em quem é chefe do grupo: um responsável pelos territórios marcado como chefe também vê os relatórios do grupo.</p>
+      <form class="form-cad" data-form="pessoa">
+        <input name="nome" placeholder="Nome da pessoa" maxlength="40" autocapitalize="words">
+        <select name="grupo" aria-label="Grupo">${opcoes('')}</select>
+        <button class="botao">Adicionar pessoa</button>
+      </form>
+      ${blocos || '<p class="fraco">Nenhuma pessoa ainda.</p>'}
+    </section>
+  </main>`;
+}
+function tirarGrupo(g) {
+  const n = S.cadastro.pessoas.filter((p) => p.grupo === g).length;
+  folha(`<h2>Remover o ${esc(g)}?</h2>${n ? `<p class="fraco">${plural(n, 'pessoa fica', 'pessoas ficam')} sem grupo.</p>` : ''}
+    <button class="botao grande perigo" data-confirma>Remover</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    $('[data-confirma]', f).addEventListener('click', () => {
+      fechar();
+      const c = S.cadastro;
+      S.salvarCadastro({ grupos: c.grupos.filter((x) => x !== g), pessoas: c.pessoas.map((p) => (p.grupo === g ? { ...p, grupo: '' } : p)) });
+    });
+  });
+}
+function tirarPessoa(i) {
+  const c = S.cadastro, p = c.pessoas[i];
+  if (!p) return;
+  folha(`<h2>Remover ${esc(p.nome)} do cadastro?</h2><p class="fraco">A pessoa continua podendo entrar no app, só não aparece mais com grupo.</p>
+    <button class="botao grande perigo" data-confirma>Remover</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    $('[data-confirma]', f).addEventListener('click', () => { fechar(); S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.filter((_, j) => j !== i) }); });
+  });
+}
+document.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-form]');
+  if (!f) return;
+  e.preventDefault();
+  const c = S.cadastro;
+  if (f.dataset.form === 'grupo') {
+    const g = f.grupo.value.trim().replace(/\s+/g, ' ');
+    if (!g) return;
+    if (c.grupos.some((x) => S.mesmoNome(x, g))) { avisar('Esse grupo já existe.'); return; }
+    f.reset();
+    S.salvarCadastro({ grupos: [...c.grupos, g], pessoas: c.pessoas });
+    avisar(`${g} adicionado.`, 'ok');
+  }
+  if (f.dataset.form === 'pessoa') {
+    const nome = f.nome.value.trim().replace(/\s+/g, ' '), grupo = f.grupo.value;
+    if (nome.length < 2) { avisar('Escreva o nome da pessoa.'); return; }
+    if (c.pessoas.some((p) => S.mesmoNome(p.nome, nome))) { avisar('Essa pessoa já está no cadastro.'); return; }
+    f.reset();
+    S.salvarCadastro({ grupos: c.grupos, pessoas: [...c.pessoas, { nome, grupo }] });
+    avisar(`${nome} cadastrado.`, 'ok');
+  }
+});
+document.addEventListener('change', (e) => {
+  const ch = e.target.closest('[data-chefe]');
+  if (ch) {
+    const c = S.cadastro, i = +ch.dataset.chefe;
+    S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.map((p, j) => (j === i ? { ...p, chefe: ch.checked } : p)) });
+    avisar(ch.checked ? `${c.pessoas[i].nome} agora é chefe do ${c.pessoas[i].grupo}.` : `${c.pessoas[i].nome} não é mais chefe.`, 'ok');
+    return;
+  }
+  const s = e.target.closest('[data-mudar-grupo]');
+  if (!s) return;
+  const c = S.cadastro, i = +s.dataset.mudarGrupo;
+  S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.map((p, j) => (j === i ? { ...p, grupo: s.value, chefe: s.value ? p.chefe : false } : p)) });
+  avisar('Grupo trocado.', 'ok');
+});
+
+// ---------- rotas
+let rota = '';
+// histórico: sem aba, vai virar o painel do admin (os registros continuam sendo gravados)
+const TELAS = { lista: telaLista, territorios: telaTerritorios, relatorio: telaRelatorio, historico: () => (admin() ? telaHistorico() : telaLista()), cadastro: () => (admin() ? telaCadastro() : telaLista()), designar: () => (admin() ? telaDesignacoes() : telaLista()) };
+function montarAbas() {
+  const lista = [['lista', 'lista', 'Noite'], ['territorios', 'mapa', 'Territórios'], ['relatorio', 'relatorio', 'Relatório']];
+  if (admin()) lista.push(['designar', 'bandeira', 'Designar'], ['cadastro', 'pessoas', 'Cadastro']);
+  const html = lista.map(([r, i, n]) => `<button data-ir="${r}">${ic(i)}<span>${n}</span></button>`).join('');
+  if (abas.dataset.html !== html) { abas.innerHTML = html; abas.dataset.html = html; }
+}
+/** O que a pessoa está digitando sobrevive quando a tela se redesenha (internet caiu/voltou, chegou dado novo). */
+function guardarDigitado() {
+  const g = { campos: {}, foco: null };
+  app.querySelectorAll('form[data-form] input, form[data-form] select').forEach((el) => {
+    const f = el.form, k = `${f.dataset.chave || f.dataset.form}:${el.name || el.id}`;
+    g.campos[k] = el.type === 'checkbox' ? el.checked : el.value;
+    if (el === document.activeElement) g.foco = { k, ini: el.selectionStart, fim: el.selectionEnd };
+  });
+  return g;
+}
+function devolverDigitado(g) {
+  app.querySelectorAll('form[data-form] input, form[data-form] select').forEach((el) => {
+    const f = el.form, k = `${f.dataset.chave || f.dataset.form}:${el.name || el.id}`;
+    if (!(k in g.campos)) return;
+    if (el.type === 'checkbox') el.checked = g.campos[k]; else el.value = g.campos[k];
+    if (g.foco?.k === k) { el.focus(); try { el.setSelectionRange(g.foco.ini, g.foco.fim); } catch { /* campo sem seleção */ } }
+  });
+}
+function render() {
+  if (!S.sessao) return telaEntrar();
+  abas.hidden = !!selecionando;
+  montarAbas();
+  const [nome, arg] = rota.split('/');
+  const digitado = guardarDigitado();
+  app.innerHTML = nome === 'mapa' ? telaMapa(arg) : (TELAS[nome] || telaLista)();
+  devolverDigitado(digitado);
+  const fr = $('[data-form="relatorio"]', app);
+  if (fr) sincronizarParticipou(fr);
+  const ativa = nome === 'mapa' ? 'territorios' : nome;
+  abas.querySelectorAll('button').forEach((b) => b.setAttribute('aria-current', b.dataset.ir === ativa ? 'page' : 'false'));
+}
+function ir(r, trocarHistorico) {
+  if (r !== rota) { selecionando = null; if (r === 'historico') historico = null; if (r === 'relatorio') { relMes = null; relEstado = null; relLista = null; } }
+  rota = r;
+  const h = `#${r}`;
+  if (location.hash !== h) (trocarHistorico ? history.replaceState : history.pushState).call(history, null, '', h);
+  render();
+  scrollTo(0, 0);
+}
+addEventListener('popstate', () => { ir(location.hash.slice(1) || 'lista', true); });
+
+// cliques
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-visao],[data-ir],[data-fiz],[data-face],[data-bairro],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
+  if (!el || sobre.contains(el)) return;
+  if (el.dataset.visao) { visao = el.dataset.visao; render(); return; }
+  if (el.dataset.relVisao) { relVisao = el.dataset.relVisao; render(); return; }
+  if (el.dataset.relGrupo) { relGrupoEscolhido = el.dataset.relGrupo; render(); return; }
+  if (el.dataset.relTentar !== undefined) { relEstado = null; render(); return; }
+  if (el.dataset.relMes) { relMes = el.dataset.relMes; render(); return; }
+  if (el.dataset.relPasso) { const i = $('#rel-estudos'); const n = Math.min(99, Math.max(0, (parseInt(i.value, 10) || 0) + Number(el.dataset.relPasso))); i.value = n; $('#rel-erro-estudos').textContent = ''; return; }
+  if (el.dataset.relCorrigir !== undefined) { relEstado = { mes: relEstado.mes, fase: 'form', editando: true, dados: relEstado.dados }; render(); $('#rel-estudos:not(:disabled)')?.focus(); return; }
+  if (el.dataset.relCancelar !== undefined) { relEstado = null; render(); return; }
+  if (el.dataset.relAtualizar !== undefined) { relLista = null; render(); return; }
+  if (el.dataset.designarGrupo !== undefined) return escolherTerritorio(el.dataset.designarGrupo);
+  if (el.dataset.revogar) return confirmarRevogar(el.dataset.revogar);
+  if (el.dataset.ativarAvisos !== undefined) { Notification.requestPermission().then((p) => { if (p === 'granted') { avisar('Avisos ligados neste celular.', 'ok'); localStorage.removeItem(LEMBRETE); lembrarAdmin(true); } render(); }); return; }
+  if (el.dataset.tirarGrupo !== undefined) return tirarGrupo(el.dataset.tirarGrupo);
+  if (el.dataset.tirarPessoa !== undefined) return tirarPessoa(+el.dataset.tirarPessoa);
+  if (el.dataset.cancelarSaida !== undefined || (el.dataset.cancelar !== undefined && selecionando)) { selecionando = null; render(); return; }
+  if (el.dataset.ir) return ir(el.dataset.ir);
+  if (el.dataset.fiz) return folhaFace(el.dataset.fiz);
+  if (el.dataset.bairro !== undefined) { filtroBairro = el.dataset.bairro; render(); return; }
+  if (el.dataset.saida) { selecionando = new Set(); modoSel = 'feitas'; fixas = new Set(); render(); scrollTo(0, 0); return; }
+  if (el.dataset.salvarSaida !== undefined) return salvarSaida(rota.split('/')[1]);
+  if (el.dataset.recarregar !== undefined) { historico = null; render(); return; }
+  if (el.dataset.sair !== undefined) {
+    folha(`<h2>Sair do app?</h2><p class="fraco">Para entrar de novo vai precisar do nome e da senha.</p>
+      <button class="botao grande perigo" data-confirma>Sair</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+      $('[data-confirma]', f).addEventListener('click', async () => { fechar(); await S.sair(); rota = ''; relEstado = null; relLista = null; relVisao = 'meu'; relMes = null; relGrupoEscolhido = null; telaEntrar(); });
+    });
+    return;
+  }
+  if (el.dataset.face) {
+    const id = el.dataset.face;
+    if (selecionando) { if (!fixas.has(id)) { selecionando.has(id) ? selecionando.delete(id) : selecionando.add(id); render(); } return; }
+    return folhaFace(id);
+  }
+});
+// teclado no mapa (os lados do SVG têm role=button)
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('g[data-face]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+});
+
+S.aoMudar((o) => {
+  if (o === 'saiu') { avisar('Sua sessão acabou. Entre de novo.'); return telaEntrar(); }
+  if (o === 'recusado') { avisar('O servidor recusou uma marcação. Entre de novo e tente outra vez.', 'erro'); return; }
+  if (S.sessao && !sobre.className) render();
+  if (o === 'cadastro') lembrarAdmin();
+});
+addEventListener('online', () => S.sessao && render());
+addEventListener('offline', () => S.sessao && render());
+
+// ---------- partida
+(async () => {
+  try { await S.iniciar(); } catch (e) { console.error(e); app.innerHTML = '<main class="tela"><div class="vazio"><b>Não deu para abrir.</b><span class="fraco">Confira a internet e abra de novo.</span></div></main>'; return; }
+  rota = location.hash.slice(1) || 'lista';
+  if (S.sessao) { ir(rota, true); lembrarAdmin(); } else telaEntrar();
+})();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
