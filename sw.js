@@ -1,15 +1,30 @@
 // Service worker: guarda o app (e o SDK do Firebase) na instalação para abrir sem internet.
 // Modelo: o build.py troca a versão e a lista de arquivos e grava o sw.js.
 // Os dados (Firestore) não passam por aqui: o próprio Firestore guarda o cache dele no aparelho.
-const VERSAO = 'territorio-52d634c62c';
-const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/data.js', 'js/store.js', 'icons/apple-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js'];
+const VERSAO = 'territorio2-977ccfa365'; // 'territorio2-': formato com o botão Atualizar (o antigo era 'territorio-')
+const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/data.js', 'js/store.js', 'js/territorios.js', 'icons/apple-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
 
+// Versão nova: baixa tudo sem passar pelo cache do navegador (senão guardaria arquivo velho com o nome novo)
+// e ESPERA. O app mostra "Atualizar" (ou aplica sozinho se acabou de abrir) e manda 'atualizar' para cá.
+// Na primeira instalação não há versão velha, então ela já entra direto.
+// Exceção, uma vez só: se a versão no aparelho é do formato antigo (o app de lá não sabe pedir 'atualizar'),
+// esta assume sozinha e recarrega as telas abertas, para ninguém ficar preso na versão velha.
+let migrando = false;
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(VERSAO);
+    await c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' })));
+    if ((await caches.keys()).some((k) => k.startsWith('territorio-'))) { migrando = true; await self.skipWaiting(); }
+  })());
 });
+self.addEventListener('message', (e) => { if (e.data === 'atualizar') self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSAO).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    await Promise.all((await caches.keys()).filter((k) => k !== VERSAO).map((k) => caches.delete(k)));
+    await self.clients.claim();
+    if (migrando) for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url).catch(() => {});
+  })());
 });
 
 self.addEventListener('fetch', (e) => {

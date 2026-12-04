@@ -17,10 +17,15 @@ const IC = {
   nuvem: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.5 4.25 4.25 0 0 0 7 18Z"/><path d="m4 4 16 16"/>',
   mais: '<path d="M12 5v14M5 12h14"/>',
   relatorio: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h4"/>',
+  lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4.5-4.5M11 8v6M8 11h6"/>',
   lua: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
   avancar: '<path d="m9 5 7 7-7 7"/>',
   bandeira: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   alerta: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17.5v.01"/>',
+  girar: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5"/><rect x="7" y="11" width="10" height="7" rx="1.5"/>',
+  baixar: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  atualizar: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
+  compartilhar: '<path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/>',
   pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>',
 };
 const ic = (n, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
@@ -72,15 +77,30 @@ function avisar(txt, tipo = '') {
   setTimeout(() => el.remove(), 3600);
 }
 const limparAvisos = () => { avisos.innerHTML = ''; };
+let voltarFoco = null; // botão que abriu a folha: o foco volta para ele (ou para o equivalente, se a tela se redesenhou)
 function folha(html, aoAbrir) {
+  const ativo = document.activeElement;
+  if (ativo && app.contains(ativo)) { const at = [...ativo.attributes].find((x) => x.name.startsWith('data-')); voltarFoco = at ? `[${at.name}="${CSS.escape(at.value)}"]` : null; }
   sobre.innerHTML = `<div class="fundo" data-fechar></div><div class="folha" role="dialog" aria-modal="true"><div class="pega"></div>${html}</div>`;
   sobre.className = 'aberto';
   sobre.querySelectorAll('[data-fechar]').forEach((b) => b.addEventListener('click', fechar));
   aoAbrir?.(sobre);
-  sobre.querySelector('button:not([data-fechar])')?.focus();
+  (sobre.querySelector('button:not([data-fechar])') || sobre.querySelector('.folha button'))?.focus();
 }
-function fechar() { sobre.className = ''; setTimeout(() => { if (!sobre.className) sobre.innerHTML = ''; }, 220); }
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && sobre.className) fechar(); });
+// Tab não sai da folha aberta (ela é modal)
+sobre.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || !sobre.className) return;
+  const fs = [...sobre.querySelectorAll('.folha button:not([disabled]), .folha input:not([disabled]), .folha select, .folha a[href]')];
+  if (!fs.length) return;
+  const i = fs.indexOf(document.activeElement);
+  if (e.shiftKey && i <= 0) { e.preventDefault(); fs[fs.length - 1].focus(); } else if (!e.shiftKey && i === fs.length - 1) { e.preventDefault(); fs[0].focus(); }
+});
+document.addEventListener('focusin', (e) => { if (sobre.className && !sobre.contains(e.target) && !document.getElementById('zoom')?.contains(e.target)) (sobre.querySelector('.folha button') || sobre.querySelector('.folha'))?.focus(); });
+function fechar() {
+  const sel = voltarFoco; voltarFoco = null;
+  if (sel) setTimeout(() => { const at = document.activeElement; if (!sobre.className && (!at || at === document.body || sobre.contains(at))) app.querySelector(sel)?.focus(); }, 60);
+  sobre.className = ''; setTimeout(() => { if (!sobre.className) sobre.innerHTML = ''; }, 220); }
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && sobre.className) fechar(); else if (e.key === 'Escape' && zoom) { zoom = null; desenharZoom(); } });
 
 // ---------- designações: nenhum grupo pode ficar sem território
 const designacao = (tId) => S.cadastro.designacoes?.[tId] || null;
@@ -107,13 +127,14 @@ function alertaGrupos() {
 }
 
 // ---------- topo com nome e conexão
-function topo(titulo, extra = '') {
+function topo(titulo, extra = '', alertaAbaixo = false) {
   const off = !navigator.onLine || S.pendentes;
   return `<header class="topo">
     <div><div class="rot">${esc(S.sessao.nome)}${S.grupoDe(S.sessao.nome) ? ` · ${esc(S.grupoDe(S.sessao.nome))}` : ''}${nomeNivel() ? ` · <b>${nomeNivel()}</b>` : ''}</div>${titulo ? `<h1>${titulo}</h1>` : ''}</div>
     <button class="redondo" data-sair aria-label="Sair">${ic('sair')}</button>
   </header>
-  ${alertaGrupos()}
+  ${alertaAbaixo ? '' : alertaGrupos()}
+  ${faixaInstalar()}
   ${S.demo ? '<div class="faixa-demo">Modo demonstração: dados de exemplo, nada é gravado.</div>' : ''}
   ${off ? `<div class="faixa-off">${ic('nuvem')}<span>${navigator.onLine ? 'Enviando…' : 'Sem internet. O que você marcar vai ser enviado quando a conexão voltar.'}</span></div>` : ''}
   ${extra}`;
@@ -126,6 +147,7 @@ function telaEntrar(erro = '', digitado = null) {
   app.innerHTML = `<main class="tela entrar">
     <div class="marca"><img src="icons/icon-192.png" width="76" height="76" alt=""><h1>Território</h1>
       <p class="fraco">As faces do sol, mandadas para a noite, para quem puder ir.</p></div>
+    ${faixaInstalar()}
     <form class="cartao form" novalidate>
       <label>Seu nome<input name="nome" autocomplete="name" autocapitalize="words" required minlength="2" maxlength="40" value="${esc(ultimo)}"></label>
       <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
@@ -224,43 +246,263 @@ function clsSel(id) {
 let visao = 'mapa'; // dentro do território: 'mapa' (de cima, como no PDF) ou 'lista' (por rua)
 const alternar = () => `<div class="seg" role="tablist" aria-label="Visão">${[['mapa', 'mapa', 'Mapa'], ['lista', 'lista', 'Lista']].map(([v, i, n]) =>
   `<button role="tab" data-visao="${v}" aria-selected="${visao === v}">${ic(i)}${n}</button>`).join('')}</div>`;
-const corpo = (t) => (visao === 'mapa' ? `<div class="cartao mapa-cartao">${mapaSVG(t)}</div>` : chipsDeFaces(t));
+const corpo = (t) => (visao === 'mapa' ? `<div class="cartao mapa-cartao">${mapaSVG(t)}</div><button class="botao claro ampliar" data-ampliar="${esc(t.id)}">${ic('lupa')} Ampliar mapa</button>` : chipsDeFaces(t));
 
-function mapaSVG(t) {
+// "Ampliar mapa": o mesmo mapa em tela cheia, 2x maior (nomes de rua com o dobro do tamanho), com + e −; as faces continuam tocáveis
+let zoom = null; // { tId, nivel, girado }: girado = mapa largo deitado no comprido da tela (a pessoa vira o celular de lado)
+const NIVEIS = [1, 1.5, 2, 2.5, 3, 4];
+function desenharZoom(centrar = false) {
+  let el = document.getElementById('zoom');
+  if (!zoom) { el?.remove(); document.body.classList.remove('com-zoom'); return; }
+  const t = territorio(zoom.tId);
+  if (!t) { zoom = null; return desenharZoom(); }
+  if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Mapa ampliado do ${t.nome}`); document.body.append(el); }
+  const corpoAntes = el.querySelector('.zoom-corpo'), rol = corpoAntes && !centrar ? [corpoAntes.scrollLeft, corpoAntes.scrollTop] : null;
+  el.innerHTML = `<div class="zoom-topo"><b title="${esc(t.nome)}">${esc(t.nome.replace(/^Território /, 'Terr. '))}</b><div class="zoom-botoes">
+      <button class="redondo grande sinal" data-zoom="-1" aria-label="Diminuir" ${zoom.nivel <= NIVEIS[0] ? 'disabled' : ''}>−</button>
+      <button class="redondo grande sinal" data-zoom="1" aria-label="Aumentar" ${zoom.nivel >= NIVEIS[NIVEIS.length - 1] ? 'disabled' : ''}>+</button>
+      <button class="redondo grande" data-zoom-girar aria-pressed="${!!zoom.girado}" aria-label="${zoom.girado ? 'Desvirar o mapa' : 'Virar o mapa de lado'}">${ic('girar')}</button>
+      <button class="botao" data-zoom-fechar>Fechar</button></div></div>
+    ${zoom.girado ? `<div class="zoom-dica">${ic('girar')} Deite o celular para a esquerda para ler</div>` : ''}
+    <div class="zoom-corpo"></div>`;
+  document.body.classList.add('com-zoom');
+  const c = el.querySelector('.zoom-corpo'), svg = mapaSVG(t, zoom.nivel);
+  if (zoom.girado) {
+    // deitado: o comprido do mapa ocupa a altura da tela (nível 1 = território inteiro); o desenho é o mesmo, só girado 90°
+    const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const base = Math.min(c.clientHeight - 24, (c.clientWidth - 24) * vw / vh); // nível 1: o desenho inteiro (com os nomes) cabe
+    const wd = zoom.nivel * base, hd = wd * vh / vw;
+    c.innerHTML = `<div class="zoom-mapa girado" style="width:${hd}px;height:${wd}px"><div class="zoom-giro" style="width:${wd}px;transform:translateX(${hd}px) rotate(90deg)">${svg}</div></div>`;
+  } else {
+    // em pé (ou celular deitado sem giro): nível 1 = o desenho inteiro cabe na largura E na altura
+    const [, , vw, vh] = svg.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    const base = Math.min(c.clientWidth - 24, (c.clientHeight - 24) * vw / vh);
+    c.innerHTML = `<div class="zoom-mapa" style="width:${zoom.nivel * base + 24}px">${svg}</div>`;
+  }
+  // ampliado: traços e contornos 30% mais finos (as letras crescem junto com o desenho; o traço não precisa)
+  const sv = c.querySelector('svg.mapa'), kk = parseFloat(sv?.style.getPropertyValue('--k'));
+  if (kk) sv.style.setProperty('--k', (kk * 0.7).toFixed(3));
+  if (rol) { c.scrollLeft = rol[0]; c.scrollTop = rol[1]; return; }
+  // abre com as quadras no meio da tela (não o meio do desenho, que inclui praças e nomes da margem)
+  c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; c.scrollTop = (c.scrollHeight - c.clientHeight) / 2;
+  const qs = [...c.querySelectorAll('.quadra')].map((q) => q.getBoundingClientRect()), cr = c.getBoundingClientRect();
+  if (qs.length) {
+    c.scrollLeft += (Math.min(...qs.map((r) => r.left)) + Math.max(...qs.map((r) => r.right))) / 2 - (cr.left + cr.width / 2);
+    c.scrollTop += (Math.min(...qs.map((r) => r.top)) + Math.max(...qs.map((r) => r.bottom))) / 2 - (cr.top + cr.height / 2);
+  }
+}
+/** Deitado cabe maior? (celular em pé e mapa mais largo que alto, de modo que girar aumenta o desenho em pelo menos 15%) */
+function deitarMelhor(vb) {
+  if (!vb || innerHeight <= innerWidth) return false;
+  const W = innerWidth - 24, H = innerHeight - 140;
+  return Math.min(H / vb.width, W / vb.height) > 1.15 * Math.min(W / vb.width, H / vb.height);
+}
+// virou a tela (navegador sem trava de retrato): o ampliado se refaz para a posição nova
+addEventListener('resize', () => {
+  if (!zoom || (innerHeight > innerWidth) === zoom.retrato) return;
+  zoom.retrato = innerHeight > innerWidth;
+  zoom.girado = deitarMelhor($('.mapa-cartao svg.mapa', app)?.viewBox.baseVal); zoom.nivel = zoom.girado || !zoom.retrato ? 1 : 2; desenharZoom(true); // em paisagem o nível 1 já ocupa a largura toda
+});
+function mudarZoom(passo) {
+  const c = document.querySelector('#zoom .zoom-corpo'), i = NIVEIS.indexOf(zoom.nivel), novo = NIVEIS[Math.max(0, Math.min(NIVEIS.length - 1, i + passo))];
+  const cx = c ? (c.scrollLeft + c.clientWidth / 2) / c.scrollWidth : 0.5, cy = c ? (c.scrollTop + c.clientHeight / 2) / c.scrollHeight : 0.5;
+  zoom.nivel = novo; desenharZoom();
+  const d = document.querySelector('#zoom .zoom-corpo'); d.scrollLeft = cx * d.scrollWidth - d.clientWidth / 2; d.scrollTop = cy * d.scrollHeight - d.clientHeight / 2; // mantém o centro
+}
+
+function mapaSVG(t, fator = 1, escalaDada = 0, passada = 0) {
   const fs = facesDo(t);
-  const todos = t.quadras.flatMap(pontosDa);
+  const todos = [...t.quadras.flatMap(pontosDa), ...(t.pracas || []).flat()];
   const rua = t.rua || RUA; // largura da rua neste mapa
   const xs = todos.map((p) => p[0]), ys = todos.map((p) => p[1]);
-  const k = Math.max(1, (Math.max(...xs) - Math.min(...xs)) / 420); // escala: mapa grande, traço e letra maiores
+  const xq = t.quadras.flatMap(pontosDa).map((p) => p[0]); // escala pelas quadras (praça não muda o tamanho das letras)
+  const k = Math.max(1, (Math.max(...xq) - Math.min(...xq)) / 420); // escala: mapa grande, traço e letra maiores
   const m = rua / 2 + 12 * k;
-  const x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m, w = Math.max(...xs) - x0 + m, hh = Math.max(...ys) - y0 + m;
-  const quadras = t.quadras.map((q) => {
-    const p = pontosDa(q), c = centro(p);
-    return `<polygon class="quadra" points="${p.map((v) => v.join(',')).join(' ')}"/><text class="q-rot" x="${c[0]}" y="${c[1]}">${esc(q.id)}</text>`;
-  }).join('');
-  const lados = fs.map((f) => {
-    const q = t.quadras.find((x) => x.id === f.q), c = centro(pontosDa(q));
-    const [a, b] = recolher(f.de, f.ate, c, k);
-    const meio = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dentro = rumo(meio, c, 14 * k);
+  let x0 = Math.min(...xs) - m, y0 = Math.min(...ys) - m, w = Math.max(...xs) - x0 + m, hh = Math.max(...ys) - y0 + m;
+  // quantos px da tela vale 1 unidade do mapa (largura do cartão do mapa; o SVG também não passa de 62% da altura)
+  const telaPx = Math.min(innerWidth || 360, 560) - 54; // tela (16+16) + cartão do mapa (borda e 10 px de cada lado)
+  const escala = escalaDada || Math.min(telaPx / w, (0.62 * (innerHeight || 760)) / hh); // o ampliado usa o mesmo desenho, só maior (tudo dobra)
+  const pisoLetra = 7.5 / escala; // no mapa normal, nenhum nome com menos de 7,5 px (o "Ampliar mapa" dobra isso)
+  const pracas = (t.pracas || []).map((p) => `<polygon class="praca" points="${p.map((v) => v.join(',')).join(' ')}"/>`).join('');
+  // as linhas de rua do cartão (bordas e curvas), finas e claras: dão o contexto do papel sem competir com as faces
+  const linhasRua = (t.ruas || []).map((l) => `<polyline class="r-linha" points="${l.map((v) => v.join(',')).join(' ')}"/>`).join('');
+  const quadras = linhasRua + pracas + t.quadras.map((q) => `<polygon class="quadra" points="${pontosDa(q).map((v) => v.join(',')).join(' ')}"/>`).join('');
+  // espessura da quadra (≈ 2·área/perímetro): em quadra estreita o "ímpar/par" não cabe e fica de fora (o toque mostra)
+  const espessura = (P) => { let a = 0, per = 0; P.forEach((p, i) => { const q2 = P[(i + 1) % P.length]; a += p[0] * q2[1] - q2[0] * p[1]; per += Math.hypot(q2[0] - p[0], q2[1] - p[1]); }); return Math.abs(a) / per; }; // |soma| já é 2·área
+  const tam0 = Math.max(pisoLetra, Math.min(13 * k, rua * 0.85));
+  // o traço da cor entra na quadra o bastante para o nome da rua (que pode ser mais alto que a rua) não encostar nele;
+  // em quadra estreita ou faixa, no máximo 30% da espessura
+  const recuoBase = Math.max(5 * k, tam0 * 0.4 + 8 * k - rua / 2); // com folga: a rua de dentro costuma ser um pouco mais estreita que a média
+  const recuoDe = (P) => Math.max(Math.min(5 * k, espessura(P) * 0.3), Math.min(recuoBase, espessura(P) * 0.3));
+  const compDe = (f) => Math.hypot(f.ate[0] - f.de[0], f.ate[1] - f.de[1]);
+  const lados = [...fs].sort((x, y) => compDe(y) - compDe(x)).map((f) => { // as curtas por último = por cima: continuam tocáveis
+    const q = t.quadras.find((x) => x.id === f.q), P = pontosDa(q), c = centro(P);
+    const [a, b] = recolher(f.de, f.ate, c, k, recuoDe(P));
     const marcado = selecionando ? selecionando.has(f.id) : aberta(f.id);
     const cls = selecionando ? clsSel(f.id) : marcado ? 'aberta' : faixa(S.faces.get(f.id));
     return `<g class="lado ${cls}" data-face="${esc(f.id)}" role="button" tabindex="0" aria-label="${esc(`${f.rua}, lado ${LADO_NOME[ladoDe(f)]}`)}">
       <line class="toque" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
       <line class="traco" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
-      <text class="f-rot" x="${dentro[0]}" y="${dentro[1]}" transform="rotate(${angulo(f.de, f.ate)} ${dentro[0]} ${dentro[1]})">${ladoDe(f) === 'impar' ? 'ímpar' : 'par'}</text></g>`;
+</g>`; // ímpar/par não vai escrito no mapa (só cabia em poucas quadras): aparece na folha da face e na lista
   }).join('');
-  // nome da rua no meio da rua (do lado de fora da face); os dois lados da mesma rua caem no mesmo ponto e saem uma vez só
-  const postos = [];
-  const ruas = fs.map((f) => {
-    const q = t.quadras.find((x) => x.id === f.q), c = centro(pontosDa(q));
-    const meio = [(f.de[0] + f.ate[0]) / 2, (f.de[1] + f.ate[1]) / 2], fora = rumo(meio, c, -rua / 2);
-    if (postos.some((p) => p.rua === f.rua && Math.hypot(p.x - fora[0], p.y - fora[1]) < 40 * k)) return '';
-    postos.push({ rua: f.rua, x: fora[0], y: fora[1] });
-    const comp = Math.hypot(f.ate[0] - f.de[0], f.ate[1] - f.de[1]), curto = abreviar(f.rua);
-    const tam = Math.min(12 * k, rua * 0.45,(comp * 0.92) / (curto.length * 0.56));
-    return `<text class="r-rot" x="${fora[0]}" y="${fora[1]}" font-size="${tam.toFixed(1)}" transform="rotate(${angulo(f.de, f.ate)} ${fora[0]} ${fora[1]})">${esc(curto)}</text>`;
-  }).join('');
-  return `<svg class="mapa" viewBox="${x0} ${y0} ${w} ${hh}" style="--k:${k.toFixed(2)}" role="img" aria-label="Mapa do ${esc(t.nome)}">${quadras}${ruas}${lados}</svg>`;
+  // nome de cada rua UMA vez, como no cartão. Primeiro as ruas que mais aparecem (comprimento somado);
+  // cada nome procura um lugar livre em qualquer lado da sua rua; sem lugar, tenta letra menor; senão fica de fora (o toque mostra)
+  const porRua = new Map();
+  for (const f of fs) {
+    const comp = Math.hypot(f.ate[0] - f.de[0], f.ate[1] - f.de[1]);
+    if (!porRua.has(f.rua)) porRua.set(f.rua, { total: 0, lados: [] });
+    const r = porRua.get(f.rua); r.total += comp; r.lados.push({ f, comp });
+  }
+  const postos = []; // segmentos dos rótulos já colocados
+  const distSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy || 1; const u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)); return Math.hypot(a[0] + u * dx - p[0], a[1] + u * dy - p[1]); };
+  const lado = (o, p, q) => Math.sign((p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]));
+  const cruzam = (a1, b1, a2, b2) => lado(a1, b1, a2) !== lado(a1, b1, b2) && lado(a2, b2, a1) !== lado(a2, b2, b1);
+  const segDist = (a1, b1, a2, b2) => (cruzam(a1, b1, a2, b2) ? 0 : Math.min(distSeg(a1, a2, b2), distSeg(b1, a2, b2), distSeg(a2, a1, b1), distSeg(b2, a1, b1)));
+  const cT = centro(todos);
+  // folga entre dois nomes: paralelos precisam de uma altura de letra; perpendiculares, só meia (a ponta de um encosta no meio do outro)
+  const folgaMin = (a, b, tam, o) => { const u1 = [b[0] - a[0], b[1] - a[1]], u2 = [o.b[0] - o.a[0], o.b[1] - o.a[1]]; const L1 = Math.hypot(...u1) || 1, L2 = Math.hypot(...u2) || 1; const par = Math.abs((u1[0] * u2[0] + u1[1] * u2[1]) / (L1 * L2)) > 0.5; return par ? (tam + o.tam) * 0.55 : Math.max(tam, o.tam) * 0.62; };
+  const arestas = t.quadras.flatMap((q) => { const P = pontosDa(q); return P.map((p, i) => [p, P[(i + 1) % P.length]]); });
+  const cruzaQuadra = (a, b) => arestas.some(([p, q]) => cruzam(a, b, p, q));
+  // nome comprido que não cabe: abrevia o meio ("R. Grácia P. Molina"), em vez de encolher a letra
+  const LIGA = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
+  const versoes = (n) => {
+    const w2 = n.split(' '); if (w2.length <= 3) return [n];
+    const meio = w2.slice(2, -1).map((x) => (LIGA.has(x.toLowerCase()) ? x : `${x[0]}.`));
+    const v1 = [w2[0], w2[1], ...meio, w2[w2.length - 1]].join(' ');
+    return [...new Set([n, v1])]; // só iniciais no meio: nunca some palavra do nome (evita confundir com outra rua)
+  };
+  // lugares possíveis de um nome dentro da própria rua, em ordem de preferência
+  function candidatosDe(nome, r) {
+    const curto0 = abreviar(nome).replace(/^(R\. sem nome) \(.*\)$/, '$1');
+    const lados = r.lados.map((l) => ({ ...l, meio: [(l.f.de[0] + l.f.ate[0]) / 2, (l.f.de[1] + l.f.ate[1]) / 2] }))
+      .sort((x, y) => (y.comp - 0.15 * Math.hypot(y.meio[0] - cT[0], y.meio[1] - cT[1])) - (x.comp - 0.15 * Math.hypot(x.meio[0] - cT[0], x.meio[1] - cT[1])));
+    const out = [];
+    for (const curto of versoes(curto0)) { // sem encolher abaixo do piso: se não couber, abrevia; senão vai para a margem
+      const meia = curto.length * tam0 * 0.31; // metade do texto (negrito ≈ 0,62 da letra por caractere)
+      for (const { f, comp } of lados.slice(0, 4)) {
+        const q = t.quadras.find((x) => x.id === f.q), c = centro(pontosDa(q));
+        const u = [(f.ate[0] - f.de[0]) / comp, (f.ate[1] - f.de[1]) / comp];
+        // no meio da rua; depois mais adiante (a rua continua além das quadras); por fim um pouco ao lado (sobre praça ou quadra)
+        const fora2 = Math.max(rua / 2, tam0 * 0.4 + 1.5 * k); // afastado o bastante do traço (vale em rua de fora)
+        const lugares = [...[0.5, 0.35, 0.65, 0.2, 0.8, 0.05, 0.95, -0.15, 1.15, -0.3, 1.3].flatMap((fr) => [[fr, rua / 2], [fr, fora2]]), // até um pouco além das quadras (mais longe parece outra rua)
+          ...[0.5, 0.3, 0.7].map((fr) => [fr, rua / 2 + tam0 * 1.1])];
+        for (const [fr, desvio] of lugares) {
+          const base = [f.de[0] + (f.ate[0] - f.de[0]) * fr, f.de[1] + (f.ate[1] - f.de[1]) * fr], pt = rumo(base, c, -desvio);
+          out.push({ pt, a: [pt[0] - u[0] * meia, pt[1] - u[1] * meia], b: [pt[0] + u[0] * meia, pt[1] + u[1] * meia], tam: tam0, ang: angulo(f.de, f.ate), curto });
+        }
+      }
+    }
+    return { curto0, lados, out };
+  }
+  const conflita = (c, o) => segDist(c.a, c.b, o.a, o.b) <= folgaMin(c.a, c.b, c.tam, o);
+  // o nome não pode sentar no traço de uma face (apaga a cor, que é a informação principal) nem cobrir rotatória pequena
+  const tracos = fs.map((f) => { const q = t.quadras.find((x) => x.id === f.q); const [a, b] = recolher(f.de, f.ate, centro(pontosDa(q)), k, recuoDe(pontosDa(q))); return { a, b }; });
+  const pequenas = (t.pracas || []).filter((pr) => { const xs3 = pr.map((p) => p[0]), ys3 = pr.map((p) => p[1]); return Math.max(Math.max(...xs3) - Math.min(...xs3), Math.max(...ys3) - Math.min(...ys3)) < rua * 3; })
+    .map((pr) => { const cp = centro(pr); return { cp, raio: Math.max(...pr.map((p) => Math.hypot(p[0] - cp[0], p[1] - cp[1]))) }; });
+  const limpo = (c) => tracos.every((tr) => segDist(c.a, c.b, tr.a, tr.b) >= c.tam * 0.4 + 5 * k) && pequenas.every((pq) => distSeg(pq.cp, c.a, c.b) >= pq.raio + c.tam * 0.45);
+  // ajuste fino: o nome fica no meio entre os traços dos dois lados da rua (o traço de uma faixa fina entra menos na quadra
+  // que o da quadra em frente, então o meio da rua não é o meio entre os traços). Só se continuar livre.
+  const centrarEntreTracos = (c) => {
+    const ux = c.b[0] - c.a[0], uy = c.b[1] - c.a[1], L = Math.hypot(ux, uy) || 1, n = [-uy / L, ux / L];
+    let cima = Infinity, baixo = Infinity;
+    for (const tr of tracos) {
+      const d = segDist(c.a, c.b, tr.a, tr.b);
+      if (d > c.tam * 2.5) continue;
+      const lado = ((tr.a[0] + tr.b[0]) / 2 - c.pt[0]) * n[0] + ((tr.a[1] + tr.b[1]) / 2 - c.pt[1]) * n[1];
+      if (lado > 0) cima = Math.min(cima, d); else baixo = Math.min(baixo, d);
+    }
+    if (!isFinite(cima) || !isFinite(baixo)) return c;
+    const m = Math.max(-c.tam * 0.4, Math.min(c.tam * 0.4, (cima - baixo) / 2)), dx = n[0] * m, dy = n[1] * m;
+    const novo = { ...c, pt: [c.pt[0] + dx, c.pt[1] + dy], a: [c.a[0] + dx, c.a[1] + dy], b: [c.b[0] + dx, c.b[1] + dy] };
+    return postos.every((o) => !conflita(novo, o)) && pequenas.every((pq) => distSeg(pq.cp, novo.a, novo.b) >= pq.raio + c.tam * 0.45) ? novo : c;
+  };
+  const colocados = []; // nomes já postos na rua, com os lados alternativos deles (para o conserto)
+  const por = (c, out) => { const posto = { a: c.a, b: c.b, tam: c.tam }; postos.push(posto); colocados.push({ out, posto, rot: c }); return c; };
+  const rotulos = [...porRua.entries()].sort((x, y) => y[1].total - x[1].total).map(([nome, r]) => {
+    const { curto0, lados, out } = candidatosDe(nome, r);
+    // 1) um lugar livre na própria rua
+    for (const c of out) if (limpo(c) && postos.every((o) => !conflita(c, o))) return por({ ...centrarEntreTracos(c), via: 'rua' }, out);
+    // 2) conserto: se até DOIS nomes já postos atrapalham, eles mudam para outro lugar livre na rua deles, e este entra
+    for (const c of out) {
+      if (!limpo(c)) continue;
+      const bate = colocados.filter((pl) => conflita(c, pl.posto));
+      if (!bate.length || bate.length > 2 || postos.some((o) => !bate.some((pl) => pl.posto === o) && conflita(c, o))) continue;
+      const novos = [];
+      for (const pl of bate) {
+        const alt = pl.out.find((x) => limpo(x) && !conflita(x, c) && novos.every((n) => !conflita(x, n)) && postos.every((o) => bate.some((q) => q.posto === o) || !conflita(x, o)));
+        if (!alt) break;
+        novos.push(alt);
+      }
+      if (novos.length !== bate.length) continue;
+      bate.forEach((pl, i) => { Object.assign(pl.posto, { a: novos[i].a, b: novos[i].b, tam: novos[i].tam }); Object.assign(pl.rot, novos[i]); });
+      return por({ ...c, via: 'conserto' }, out);
+    }
+    // 2½) rua curta ao lado de uma praça: o nome vai dentro da praça (em uma ou duas linhas), como se faz nos mapas
+    for (const pr of t.pracas || []) {
+      const xs2 = pr.map((p) => p[0]), ys2 = pr.map((p) => p[1]), lx = Math.max(...xs2) - Math.min(...xs2), ly = Math.max(...ys2) - Math.min(...ys2), cp = centro(pr);
+      if (!lados.some(({ f }) => Math.min(...pr.map((p) => distSeg(p, f.de, f.ate))) < rua * 1.5)) continue; // a praça encosta nesta rua
+      const pal = curto0.split(' '), meio = Math.ceil(pal.length / 2);
+      for (const linhas of [[curto0], [pal.slice(0, meio).join(' '), pal.slice(meio).join(' ')]]) {
+        // dentro da praça a letra pode baixar até o piso para caber (pode passar um pouco da borda, sobre a própria rua)
+        const tamP = Math.min(tam0, (lx * 1.45) / (Math.max(...linhas.map((l) => l.length)) * 0.62), (ly * 0.96) / (linhas.length * 1.15));
+        if (tamP < pisoLetra * 0.97) continue; // tolerância de arredondamento
+        const segs = linhas.map((l, i) => { const y = cp[1] + (i - (linhas.length - 1) / 2) * tamP * 1.15, m2 = l.length * tamP * 0.31; return { a: [cp[0] - m2, y], b: [cp[0] + m2, y], tam: tamP }; });
+        if (segs.every((sg) => postos.every((o) => !conflita(sg, o)))) {
+          segs.forEach((sg) => postos.push(sg));
+          return { pt: cp, a: segs[0].a, b: segs.at(-1).b, tam: tamP, ang: '0', curto: linhas.join(' '), linhas, via: 'praca' };
+        }
+      }
+    }
+    // 3) sem lugar na rua: o nome vai para a margem do mapa, com uma linha fina até a rua (como nos mapas de papel)
+    const { f: fl } = lados[0];
+    const ql = t.quadras.find((x) => x.id === fl.q), alvo = rumo([(fl.de[0] + fl.ate[0]) / 2, (fl.de[1] + fl.ate[1]) / 2], centro(pontosDa(ql)), -rua / 2);
+    const bq = t.quadras.flatMap(pontosDa), bx0 = Math.min(...bq.map((p) => p[0])), bx1 = Math.max(...bq.map((p) => p[0])), by0 = Math.min(...bq.map((p) => p[1])), by1 = Math.max(...bq.map((p) => p[1]));
+    const tamM = tam0;
+    let margem = null, curtoM = curto0, meiaM = 0;
+    // 1º dentro da largura das quadras, sem atravessar quadra; depois atravessando; por último passando da largura
+    // (passar da largura alarga o mapa, que encolhe na tela: só quando não tem outro jeito)
+    for (const [podeCruzarQuadra, frs] of [[false, [0, 1]], [true, [0, 1]], [true, [-0.6, 1.6]]]) {
+      for (const v of versoes(curto0)) {
+        curtoM = v; meiaM = curtoM.length * tamM * 0.31;
+        for (let fr = frs[0]; fr <= frs[1] + 0.0001; fr += 0.1) {
+          for (const y of [by0 - rua / 2 - tamM * 1.6, by1 + rua / 2 + tamM * 1.6]) {
+            const x = bx0 + meiaM + (bx1 - bx0 - 2 * meiaM) * fr, a = [x - meiaM, y], b = [x + meiaM, y];
+            const ponta = [x, y + (y < alvo[1] ? tamM * 0.6 : -tamM * 0.6)];
+            const guiaOk = podeCruzarQuadra || !cruzaQuadra(rumo(alvo, ponta, tamM * 0.5), ponta);
+            if (guiaOk && postos.every((o) => segDist(a, b, o.a, o.b) > folgaMin(a, b, tamM, o) && segDist(alvo, ponta, o.a, o.b) > o.tam * 0.6)) {
+              const d = Math.hypot(x - alvo[0], y - alvo[1]);
+              if (!margem || d < margem.d) margem = { d, pt: [x, y], a, b, ponta };
+            }
+          }
+        }
+        if (margem) break;
+      }
+      if (margem) break;
+    }
+    if (margem) {
+      postos.push({ a: margem.a, b: margem.b, tam: tamM });
+      postos.push({ a: alvo, b: margem.ponta, tam: tamM * 0.3 }); // a linha-guia também ocupa lugar
+      return { pt: margem.pt, a: margem.a, b: margem.b, tam: tamM, ang: '0', curto: curtoM, guia: [alvo, margem.ponta], via: 'margem' };
+    }
+    // 3½) na rua sem cruzar nome, mesmo encostando num traço (melhor que cruzar outro nome)
+    for (const c of out) if (postos.every((o) => !conflita(c, o))) return por({ ...c, via: 'sobre-traco' }, out);
+    // 4) último recurso: o lugar da rua que menos encosta nos outros
+    const melhor = out.reduce((m, c) => { const fo = Math.min(Infinity, ...postos.map((o) => segDist(c.a, c.b, o.a, o.b) - folgaMin(c.a, c.b, c.tam, o))); return !m || fo > m.fo ? { c, fo } : m; }, null).c;
+    return por({ ...melhor, via: 'forcado' }, out);
+  });
+  // nome em duas camadas: o contorno (cor da rua) vai ANTES dos traços e a letra DEPOIS.
+  // Assim o contorno separa o nome das bordas e praças, mas nunca apaga a cor de uma face, e nenhum traço cobre letra.
+  const textoDe = (r, attrs) => `<text ${attrs} x="${r.pt[0]}" y="${r.pt[1]}" font-size="${r.tam.toFixed(1)}" transform="rotate(${r.ang} ${r.pt[0]} ${r.pt[1]})">${r.linhas && r.linhas.length > 1 ? r.linhas.map((l, i) => `<tspan x="${r.pt[0]}" dy="${i ? '1.15em' : `${-(r.linhas.length - 1) * 0.575}em`}">${esc(l)}</tspan>`).join('') : esc(r.curto)}</text>`;
+  const halos = rotulos.map((r) => textoDe(r, 'class="r-halo" aria-hidden="true"')).join('');
+  const ruas = rotulos.map((r) => `${r.guia ? `<line class="guia" x1="${r.guia[0][0]}" y1="${r.guia[0][1]}" x2="${r.guia[1][0]}" y2="${r.guia[1][1]}"/>` : ''}${textoDe(r, `class="r-rot" data-via="${r.via}"`)}`).join('');
+  // o mapa cresce para caber os nomes inteiros
+  let x1 = x0 + w, y1 = y0 + hh;
+  for (const r of rotulos) for (const p of [r.a, r.b]) { const m2 = r.tam * 0.7; x0 = Math.min(x0, p[0] - m2); y0 = Math.min(y0, p[1] - m2); x1 = Math.max(x1, p[0] + m2); y1 = Math.max(y1, p[1] + m2); }
+  w = x1 - x0; hh = y1 - y0;
+  // os nomes da margem alargaram o mapa? então ele encolhe na tela: refaz uma vez com a escala real (a letra não fica abaixo do piso)
+  const escalaReal = Math.min(telaPx / w, (0.62 * (innerHeight || 760)) / hh);
+  if (passada < 4 && escalaReal < escala * 0.999) return mapaSVG(t, fator, escalaReal * 0.96, passada + 1); // repete até a escala estabilizar
+  return `<svg class="mapa" viewBox="${x0} ${y0} ${w} ${hh}" style="--k:${k.toFixed(2)}" role="img" aria-label="Mapa do ${esc(t.nome)}">${quadras}${halos}${lados}${ruas}</svg>`; // contornos, traços e por último as letras
 }
 /** Ângulo do lado, sempre com o texto de pé (entre -90 e 90 graus). */
 function angulo(a, b) { let g = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI; if (g > 90) g -= 180; if (g <= -90) g += 180; return g.toFixed(1); }
@@ -268,10 +510,11 @@ const abreviar = (r) => r.replace(/^Rua /i, 'R. ').replace(/^Avenida /i, 'Av. ')
 const centro = (p) => [p.reduce((s, v) => s + v[0], 0) / p.length, p.reduce((s, v) => s + v[1], 0) / p.length];
 function rumo(de, para, dist) { const dx = para[0] - de[0], dy = para[1] - de[1], n = Math.hypot(dx, dy) || 1; return [de[0] + (dx / n) * dist, de[1] + (dy / n) * dist]; }
 /** Encurta o lado nas pontas e puxa um pouco para dentro, para as faces vizinhas não se encostarem na esquina. */
-function recolher(a, b, c, k = 1) {
-  const enc = Math.min(0.12, (14 * k) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)), d = [b[0] - a[0], b[1] - a[1]];
+function recolher(a, b, c, k = 1, recuo = 5 * k) {
+  // encurta nas pontas (mais quando o traço entra mais na quadra, para os vizinhos não se cruzarem na esquina) e puxa para dentro
+  const enc = Math.min(0.3, Math.max(Math.min(0.12, (14 * k) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)), recuo / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1))), d = [b[0] - a[0], b[1] - a[1]];
   const a2 = [a[0] + d[0] * enc, a[1] + d[1] * enc], b2 = [b[0] - d[0] * enc, b[1] - d[1] * enc];
-  const meio = [(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2], m2 = rumo(meio, c, 5 * k), dx = m2[0] - meio[0], dy = m2[1] - meio[1];
+  const meio = [(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2], m2 = rumo(meio, c, recuo), dx = m2[0] - meio[0], dy = m2[1] - meio[1];
   return [[a2[0] + dx, a2[1] + dy], [b2[0] + dx, b2[1] + dy]];
 }
 
@@ -297,11 +540,12 @@ function telaMapa(id) {
     </div>`;
   }
   return `<main class="tela mapa-tela">
-    ${topo('', cabeca)}
-    <div class="designado ${designacao(t.id) ? '' : 'livre'}">${ic('bandeira')}<span>${designacao(t.id) ? `Designado ao <b>${esc(designacao(t.id).grupo)}</b> desde ${dataCurta(designacao(t.id).desde)} (${haQuanto(designacao(t.id).desde)})` : 'Livre: não está designado a nenhum grupo'}</span>${admin() ? '<button class="mini azul" data-ir="designar">Mudar</button>' : ''}</div>
-    ${podeRegistrar(t.id) ? `<button class="botao grande verde" data-saida="${esc(t.id)}">${ic('check')} Marcar as faces feitas hoje</button>` : podeMarcar(t.id) ? '<p class="aviso-terr">Toque numa face para marcar que pregou nela.</p>' : `<p class="aviso-terr">${designacao(t.id) ? `Este território é do <b>${esc(designacao(t.id).grupo)}</b>.` : 'Este território não está designado a nenhum grupo.'} Aqui você só marca as faces que estiverem na noite (azul).</p>`}
+    ${topo('', cabeca, true)}
     ${alternar()}
     ${corpo(t)}
+    ${alertaGrupos()}
+    <div class="designado ${designacao(t.id) ? '' : 'livre'}">${ic('bandeira')}<span>${designacao(t.id) ? `Designado ao <b>${esc(designacao(t.id).grupo)}</b> desde ${dataCurta(designacao(t.id).desde)} (${haQuanto(designacao(t.id).desde)})` : 'Livre: não está designado a nenhum grupo'}</span>${admin() ? '<button class="mini azul" data-ir="designar">Mudar</button>' : ''}</div>
+    ${podeRegistrar(t.id) ? `<button class="botao grande verde" data-saida="${esc(t.id)}">${ic('check')} Marcar as faces feitas hoje</button>` : podeMarcar(t.id) ? '<p class="aviso-terr">Toque numa face para marcar que pregou nela.</p>' : `<p class="aviso-terr">${designacao(t.id) ? `Este território é do <b>${esc(designacao(t.id).grupo)}</b>.` : 'Este território não está designado a nenhum grupo.'} Aqui você só marca as faces que estiverem na noite (azul).</p>`}
     ${legenda()}
     <p class="fraco pequeno centro">Toque numa face para ver quando foi pregada pela última vez.</p>
   </main>`;
@@ -335,7 +579,7 @@ function folhaFace(id) {
   const extras = [], chefe = podeRegistrar(f.t);
   if (chefe && d && 'antesUltima' in d && d.feitaPor) extras.push(`<button class="botao claro perigo-txt" data-acao="desfazer">Desfazer o registro de ${esc(d.feitaPor)} (${dataCurta(d.ultima)})</button>`);
   if (chefe) extras.push(naLista ? '<button class="botao claro" data-acao="tirar">Tirar da noite (sem marcar feita)</button>' : `<button class="botao claro azul-txt" data-acao="colocar">${ic('lua')} Mandar para a noite (face do sol)</button>`);
-  if (admin()) extras.push(`<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button>`);
+  if (admin()) extras.push(`${S.cadastro.lados?.[id] ? '' : '<p class="fraco pequeno">O lado ímpar/par desta face ainda é provisório (não vem no cartão). Confira na rua e corrija se precisar.</p>'}<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button>`);
   folha(`<div class="folha-topo">${selo(f, naLista ? 'aberta' : faixa(d), 'grande')}<div><h2>${nomeFace(f)}</h2>${f.entre.length ? `<div>${entreTxt(f)}</div>` : ''}<span class="fraco">${esc(t.nome)} · ${esc(t.bairro)}</span></div></div>
     <dl class="dados">
       <dt>Última vez pregada</dt><dd>${d?.ultima ? `${quando(d.ultima)}${d.feitaPor ? ` · ${esc(d.feitaPor)}` : ''}` : 'Sem registro'}</dd>
@@ -716,18 +960,18 @@ function telaCadastro() {
     const ps = g ? ordem.filter((p) => p.grupo === g) : ordem.filter((p) => !grupos.includes(p.grupo));
     if (!ps.length) return '';
     return `<h3 class="rua-nome">${g ? esc(g) : 'Sem grupo'} <span class="fraco pequeno">· ${ps.length}</span></h3>
-      <ul class="cad-lista">${ps.map((p) => `<li><span class="cad-nome">${esc(p.nome)}</span>
-        <label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-chefe="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
-        <select data-mudar-grupo="${p.i}" aria-label="Grupo de ${esc(p.nome)}">${opcoes(p.grupo)}</select>
-        <button class="mini" data-tirar-pessoa="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button></li>`).join('')}</ul>`;
+      <ul class="cad-lista">${ps.map((p) => `<li class="cad-pessoa"><span class="cad-nome">${esc(p.nome)}</span>
+        <button class="mini" data-tirar-pessoa="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button>
+        <div class="cad-ctrl"><label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-chefe="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
+        <button class="cad-grupo" data-escolher-grupo="${p.i}" aria-label="Grupo de ${esc(p.nome)}: ${esc(p.grupo || 'sem grupo')}. Trocar"><span>${esc(p.grupo || 'Sem grupo')}</span>${ic('avancar')}</button></div></li>`).join('')}</ul>`;
   }).join('');
   return `<main class="tela">
     ${topo('Cadastro')}
     <section class="cartao bloco">
       <h2>Grupos</h2>
-      ${grupos.length ? `<ul class="cad-lista">${grupos.map((g) => `<li><span class="cad-nome">${esc(g)}</span><span class="fraco pequeno">${plural(pessoas.filter((p) => p.grupo === g).length, 'pessoa', 'pessoas')}</span>
+      ${grupos.length ? `<ul class="cad-lista">${grupos.map((g) => `<li><span class="cad-nome">${esc(g)}<small class="fraco">${plural(pessoas.filter((p) => p.grupo === g).length, 'pessoa', 'pessoas')}</small></span>
         <button class="mini" data-tirar-grupo="${esc(g)}">Remover</button></li>`).join('')}</ul>` : '<p class="fraco">Nenhum grupo ainda.</p>'}
-      <form class="linha-form" data-form="grupo"><input name="grupo" placeholder="Nome do grupo" maxlength="40" autocapitalize="words"><button class="botao">Adicionar</button></form>
+      <form class="linha-form" data-form="grupo"><input name="grupo" placeholder="Novo grupo" maxlength="40" autocapitalize="words"><button class="botao">Adicionar</button></form>
     </section>
     <section class="cartao bloco">
       <h2>Pessoas</h2>
@@ -750,6 +994,21 @@ function tirarGrupo(g) {
       const c = S.cadastro;
       S.salvarCadastro({ grupos: c.grupos.filter((x) => x !== g), pessoas: c.pessoas.map((p) => (p.grupo === g ? { ...p, grupo: '' } : p)) });
     });
+  });
+}
+function escolherGrupo(i) {
+  const c = S.cadastro, p = c.pessoas[i];
+  if (!p) return;
+  folha(`<h2>Grupo de ${esc(p.nome)}</h2>
+    <div class="escolha">${['', ...c.grupos].map((g) => `<button class="face-btn" data-grupo-novo="${esc(g)}" aria-pressed="${(p.grupo || '') === g}"><span class="face-txt"><b>${g ? esc(g) : 'Sem grupo'}</b></span>${(p.grupo || '') === g ? ic('check') : ''}</button>`).join('')}</div>
+    <button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    f.querySelectorAll('[data-grupo-novo]').forEach((b) => b.addEventListener('click', () => {
+      fechar();
+      const g = b.dataset.grupoNovo, cc = S.cadastro;
+      if ((cc.pessoas[i]?.grupo || '') === g) return;
+      S.salvarCadastro({ grupos: cc.grupos, pessoas: cc.pessoas.map((x, j) => (j === i ? { ...x, grupo: g, chefe: g ? x.chefe : false } : x)) });
+      avisar(g ? `${p.nome} agora está no ${g}.` : `${p.nome} ficou sem grupo.`, 'ok');
+    }));
   });
 }
 function tirarPessoa(i) {
@@ -790,11 +1049,6 @@ document.addEventListener('change', (e) => {
     avisar(ch.checked ? `${c.pessoas[i].nome} agora é chefe do ${c.pessoas[i].grupo}.` : `${c.pessoas[i].nome} não é mais chefe.`, 'ok');
     return;
   }
-  const s = e.target.closest('[data-mudar-grupo]');
-  if (!s) return;
-  const c = S.cadastro, i = +s.dataset.mudarGrupo;
-  S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.map((p, j) => (j === i ? { ...p, grupo: s.value, chefe: s.value ? p.chefe : false } : p)) });
-  avisar('Grupo trocado.', 'ok');
 });
 
 // ---------- rotas
@@ -840,6 +1094,12 @@ function render() {
   const digitado = guardarDigitado();
   app.innerHTML = nome === 'mapa' ? telaMapa(arg) : (TELAS[nome] || telaLista)();
   devolverDigitado(digitado);
+  if (rascunho && app.querySelector('form[data-form]')) {
+    const tem = [...app.querySelectorAll('form[data-form] input, form[data-form] select')].some((el) => `${el.form.dataset.chave || el.form.dataset.form}:${el.name || el.id}` in rascunho.campos);
+    if (tem) { devolverDigitado(rascunho); rascunho = null; }
+  }
+  if (zoom && (nome !== 'mapa' || arg !== zoom.tId)) zoom = null; // saiu do território: fecha o ampliado
+  desenharZoom();
   const fr = $('[data-form="relatorio"]', app);
   if (fr) sincronizarParticipou(fr);
   const ativa = nome === 'mapa' ? 'territorios' : nome;
@@ -857,12 +1117,26 @@ addEventListener('popstate', () => { ir(location.hash.slice(1) || 'lista', true)
 
 // cliques
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-visao],[data-ir],[data-fiz],[data-face],[data-bairro],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
+  const el = e.target.closest('[data-ampliar],[data-zoom],[data-zoom-fechar],[data-zoom-girar],[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-escolher-grupo],[data-visao],[data-ir],[data-fiz],[data-face],[data-bairro],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
   if (!el || sobre.contains(el)) return;
+  if (el.dataset.escolherGrupo) { escolherGrupo(+el.dataset.escolherGrupo); return; }
   if (el.dataset.visao) { visao = el.dataset.visao; render(); return; }
   if (el.dataset.relVisao) { relVisao = el.dataset.relVisao; render(); $(`[data-rel-visao="${relVisao}"]`)?.focus(); return; }
   if (el.dataset.relGrupo) { relGrupoEscolhido = el.dataset.relGrupo; render(); $(`[data-rel-grupo="${CSS.escape(relGrupoEscolhido)}"]`)?.focus(); return; }
   if (el.dataset.relTentar !== undefined) { relEstado = null; render(); return; }
+  if (el.dataset.zoomGirar !== undefined) { zoom.girado = !zoom.girado; zoom.nivel = zoom.girado ? 1 : 2; desenharZoom(true); document.querySelector('#zoom [data-zoom-girar]')?.focus(); return; }
+  if (el.dataset.ampliar) {
+    const tz = territorio(el.dataset.ampliar), caixa = $('.mapa-cartao svg.mapa', app)?.viewBox.baseVal;
+    const largo = deitarMelhor(caixa);
+    zoom = { tId: tz.id, nivel: largo || innerWidth > innerHeight ? 1 : 2, girado: largo, retrato: innerHeight > innerWidth }; desenharZoom(true);
+    if (largo) { document.querySelector('#zoom [data-zoom-fechar]')?.focus(); return; }
+    // enquadra na altura útil: se sobra espaço em cima e embaixo, aumenta (até 3x)
+    const c = document.querySelector('#zoom .zoom-corpo'), m = c?.querySelector('svg.mapa');
+    if (c && m) { const ideal = 2 * (c.clientHeight * 0.9) / m.getBoundingClientRect().height; const nv = [...NIVEIS].reverse().find((n) => n <= Math.min(3, ideal)) || 2; if (nv > 2) { zoom.nivel = nv; desenharZoom(true); } } // de novo no meio, no tamanho novo
+    document.querySelector('#zoom [data-zoom-fechar]')?.focus(); return;
+  }
+  if (el.dataset.zoom) { mudarZoom(Number(el.dataset.zoom)); return; }
+  if (el.dataset.zoomFechar !== undefined) { const id = zoom?.tId; zoom = null; desenharZoom(); document.querySelector(`[data-ampliar="${id}"]`)?.focus(); return; }
   if (el.dataset.relMes) { relMes = el.dataset.relMes; render(); $(`[data-rel-mes="${relMes}"]`)?.focus(); return; }
   if (el.dataset.relPasso) { const i = $('#rel-estudos'); const n = Math.min(99, Math.max(0, (parseInt(i.value, 10) || 0) + Number(el.dataset.relPasso))); i.value = n; $('#rel-erro-estudos').textContent = ''; return; }
   if (el.dataset.relCorrigir !== undefined) { relEstado = { mes: relEstado.mes, fase: 'form', editando: true, dados: relEstado.dados }; render(); $('#rel-estudos:not(:disabled)')?.focus(); return; }
@@ -911,6 +1185,94 @@ addEventListener('offline', () => S.sessao && render());
 (async () => {
   try { await S.iniciar(); } catch (e) { console.error(e); app.innerHTML = '<main class="tela"><div class="vazio"><b>Não deu para abrir.</b><span class="fraco">Confira a internet e abra de novo.</span></div></main>'; return; }
   rota = location.hash.slice(1) || 'lista';
-  if (S.sessao) { ir(rota, true); lembrarAdmin(); } else telaEntrar();
+  try { rascunho = JSON.parse(sessionStorage.getItem(DIGITADO) || 'null'); } catch { rascunho = null; }
+  sessionStorage.removeItem(DIGITADO);
+  if (rascunho?.relMes) relMes = rascunho.relMes; // volta no mês que estava escolhido no Relatório
+  const veioDeAtualizar = !!rascunho?.manual; // só o toque em Atualizar: a atualização sozinha ao abrir mantém o aviso "ao abrir" do admin
+  if (veioDeAtualizar) lembrarAoAbrir = false; // recarregou pelo Atualizar: o alerta do admin não cobre o que foi devolvido (volta no lembrete normal)
+  if (S.sessao) { ir(rota, true); if (!veioDeAtualizar) lembrarAdmin(); } else { telaEntrar('', rascunho?.entrarNome ? { nome: rascunho.entrarNome } : null); rascunho = null; }
 })();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+
+// ---------- instalar o app no celular
+// Android (Chrome): o navegador avisa que dá para instalar (beforeinstallprompt) e o botão abre a pergunta dele.
+// iPhone: não existe esse aviso; o botão mostra o passo a passo do Safari (Compartilhar > Adicionar à Tela de Início).
+let pedidoInstalar = null;
+const INSTALAR_DEPOIS = 'territorio.instalarDepois';
+const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ehIPhone = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function faixaInstalar() {
+  if (instalado() || (!pedidoInstalar && !ehIPhone())) return '';
+  if (Date.now() - (+localStorage.getItem(INSTALAR_DEPOIS) || 0) < 3 * DIA) return '';
+  return `<div class="faixa-instalar">${ic('baixar')}<span><b>Instale o app no celular</b>Abre direto da tela inicial, como um aplicativo.</span>
+    <div class="faixa-botoes"><button class="botao" data-instalar>Instalar</button><button class="mini cinza" data-instalar-depois>Agora não</button></div></div>`;
+}
+/** Mostra ou tira a faixa de instalar sem redesenhar o que a pessoa está digitando. */
+function atualizarFaixaInstalar() {
+  const html = faixaInstalar(), atual = $('.faixa-instalar', app);
+  if (!html) { atual?.remove(); return; }
+  if (atual) return;
+  const antes = $('.entrar form', app) || $('.topo', app)?.nextElementSibling;
+  antes?.insertAdjacentHTML('beforebegin', html);
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; atualizarFaixaInstalar(); });
+addEventListener('appinstalled', () => { pedidoInstalar = null; atualizarFaixaInstalar(); avisar('App instalado. Abra pelo ícone Território na tela inicial.', 'ok'); });
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-instalar-depois]')) { localStorage.setItem(INSTALAR_DEPOIS, String(Date.now())); atualizarFaixaInstalar(); return; }
+  if (!e.target.closest('[data-instalar]')) return;
+  if (pedidoInstalar) {
+    const p = pedidoInstalar; pedidoInstalar = null;
+    try { await p.prompt(); await p.userChoice; } catch (err) { console.warn('instalar', err); }
+    atualizarFaixaInstalar();
+    return;
+  }
+  folha(`<h2>Instalar no iPhone</h2>
+    <ol class="passos">
+      <li>Toque em <b>Compartilhar</b> ${ic('compartilhar', 'ic em-linha')}. Se não estiver na barra, toque antes em <b>⋯</b> (iPhone mais novo).</li>
+      <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+      <li>Deixe <b>Abrir como app</b> ligado, se aparecer, e toque em <b>Adicionar</b>.</li>
+      <li>Pronto: abra pelo ícone <b>Território</b> na tela inicial.</li>
+    </ol>
+    <button class="botao grande" data-fechar>Entendi</button>`);
+});
+
+// ---------- versão nova do app
+// Quando sai uma versão nova (publicar no GitHub Pages), o celular baixa em segundo plano.
+// Se o app acabou de abrir e a pessoa ainda não mexeu, aplica sozinho (um recarregar rápido).
+// Senão aparece a barra "Versão nova do app" com o botão Atualizar: um toque e pronto, sem fechar e abrir.
+let swNovo = null, mexeu = false, pediuVersao = false, rascunho = null;
+const DIGITADO = 'territorio.digitado'; // o que estava nos campos antes de atualizar volta depois
+const abriuEm = Date.now();
+['pointerdown', 'keydown'].forEach((ev) => addEventListener(ev, () => { mexeu = true; }, { once: true, capture: true }));
+function aplicarVersao(manual = true) {
+  if (!swNovo) return;
+  const b = $('#atualizar button');
+  if (b) { b.disabled = true; b.textContent = 'Atualizando…'; }
+  pediuVersao = true;
+  try { sessionStorage.setItem(DIGITADO, JSON.stringify({ ...guardarDigitado(), entrarNome: $('.entrar input[name=nome]', app)?.value || '', relMes, manual })); } catch { /* sem espaço: segue */ } // a senha nunca vai junto
+  swNovo.postMessage('atualizar');
+  setTimeout(() => location.reload(), 4000); // se o navegador não trocar sozinho, recarrega mesmo assim
+}
+function versaoPronta(w) {
+  swNovo = w;
+  if (!mexeu && Date.now() - abriuEm < 10e3) { aplicarVersao(false); return; } // ninguém mexeu ainda (folha aberta só pode ser do próprio app)
+  if ($('#atualizar')) return;
+  document.body.insertAdjacentHTML('beforeend', `<div id="atualizar" role="status">${ic('atualizar')}<span><b>Versão nova</b>Toque para atualizar.</span><button class="botao" data-atualizar-app>Atualizar</button></div>`);
+  $('#atualizar button').addEventListener('click', () => aplicarVersao(true));
+}
+async function vigiarVersao() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  const tinhaVersao = !!navigator.serviceWorker.controller; // na primeira visita não há versão velha: nada para trocar
+  let recarregando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if ((!tinhaVersao && !pediuVersao) || recarregando) return; recarregando = true; location.reload(); });
+  const reg = await navigator.serviceWorker.register('sw.js');
+  if (reg.waiting && tinhaVersao) versaoPronta(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) versaoPronta(w); });
+  });
+  // procura versão nova ao voltar para o app e a cada 30 minutos com ele aberto
+  const procurar = () => reg.update().catch(() => { /* sem internet: tenta depois */ });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') procurar(); });
+  setInterval(procurar, 30 * 60e3);
+}
+vigiarVersao().catch((e) => console.warn('service worker', e));
