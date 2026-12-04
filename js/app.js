@@ -217,14 +217,22 @@ function resumo(t) {
 }
 function telaTerritorios() {
   const ordem = [...TERRITORIOS].sort((a, b) => Number(a.id) - Number(b.id)); // ordem numérica, sem separar por bairro
+  const g = meuGrupo(), meus = g ? ordem.filter((t) => designacao(t.id)?.grupo === g) : [], outros = ordem.filter((t) => !meus.includes(t));
+  const cartao = (t, meu) => {
+    const r = resumo(t), d = designacao(t.id);
+    return `<button class="cartao terr-item ${meu ? 'meu' : g ? 'outro' : ''}" data-ir="mapa/${esc(t.id)}">
+        <div class="terr-linha"><h2>${esc(t.nome)}</h2>${meu ? `<span class="selo seu">${ic('check')} Seu grupo</span>` : r.abertas ? `<span class="selo">${r.abertas} para a noite</span>` : ''}</div>
+        <div class="barra" aria-label="${FAIXAS.map(([k, n]) => `${r.cont[k]} ${n.toLowerCase()}`).join(', ')}">${FAIXAS.map(([k]) => r.cont[k] ? `<i class="${k}" style="flex:${r.cont[k]}"></i>` : '').join('')}</div>
+        <span class="pequeno ${d ? '' : 'livre'}">${d ? `${ic('bandeira')} ${meu ? 'Com o seu grupo' : `Do ${esc(d.grupo)}`} · desde ${dataCurta(d.desde)}` : 'Livre · sem grupo'} <span class="fraco">· ${esc(t.bairro)} · ${r.total} faces${meu && r.abertas ? ` · ${r.abertas} para a noite` : ''}</span></span>
+      </button>`;
+  };
   return `<main class="tela">
     ${topo('Territórios')}
     ${legenda()}
-    ${ordem.map((t) => { const r = resumo(t); return `<button class="cartao terr-item" data-ir="mapa/${esc(t.id)}">
-        <div class="terr-linha"><h2>${esc(t.nome)}</h2>${r.abertas ? `<span class="selo">${r.abertas} para a noite</span>` : ''}</div>
-        <div class="barra" aria-label="${FAIXAS.map(([k, n]) => `${r.cont[k]} ${n.toLowerCase()}`).join(', ')}">${FAIXAS.map(([k]) => r.cont[k] ? `<i class="${k}" style="flex:${r.cont[k]}"></i>` : '').join('')}</div>
-        <span class="pequeno ${designacao(t.id) ? '' : 'livre'}">${designacao(t.id) ? `${ic('bandeira')} ${esc(designacao(t.id).grupo)} · desde ${dataCurta(designacao(t.id).desde)}` : 'Livre · sem grupo'} <span class="fraco">· ${esc(t.bairro)} · ${r.total} faces</span></span>
-      </button>`; }).join('')}
+    ${g ? `<h3 class="sec sec-meu">${ic('bandeira')} Do seu grupo · ${esc(g)}</h3>
+      ${meus.length ? meus.map((t) => cartao(t, true)).join('') : '<p class="aviso-terr">O seu grupo está sem território designado agora.</p>'}
+      <h3 class="sec">Outros territórios <span class="fraco">· você só marca as faces que estiverem na noite (azul)</span></h3>` : ''}
+    ${outros.map((t) => cartao(t, false)).join('')}
   </main>`;
 }
 const legenda = (comLista = true) => `<div class="legenda">${FAIXAS.map(([k, n, d]) => `<span><i class="${k}"></i><span><b>${n}</b><small>${d}</small></span></span>`).join('')}${comLista ? '<span><i class="aberta"></i><span><b>Para a noite</b><small>face do sol</small></span></span>' : ''}</div>`;
