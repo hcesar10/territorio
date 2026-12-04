@@ -190,6 +190,15 @@ export async function carregarRegistros() {
   return registros;
 }
 
+/** Painel: os registros dos últimos `dias` dias (feitas, noite, designações). */
+export async function registrosDesde(dias) {
+  const desde = new Date(Date.now() - dias * 864e5);
+  if (demo) return registros.filter((r) => r.em >= desde);
+  const q = fb.query(fb.collection(db, 'registros'), fb.where('em', '>=', fb.Timestamp.fromDate(desde)), fb.orderBy('em', 'desc'));
+  const snap = await fb.getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data(), em: paraData(d.data().em) }));
+}
+
 // ---------- ações
 const agora = () => (demo ? new Date() : fb.Timestamp.now());
 const partes = (id) => { const i = id.indexOf('-'); return { t: id.slice(0, i), k: id.slice(i + 1) }; };
@@ -364,7 +373,14 @@ function semearDemo() {
         abertaPor: aberta ? nomes[i % 4] : undefined, abertaGrupo: aberta ? `Grupo ${(i % 4) + 1}` : undefined, abertaEm: aberta ? atras(i % 20) : undefined }));
     }
   }
+  const espalhados = [];
+  const ids = TERRITORIOS.flatMap((t) => facesDo(t).map((f) => f.id));
+  for (let s = 0; s < 8; s++) for (let k = 0; k < (s * 7 + 5) % 6 + 2; k++) {
+    const em = atras(s * 7 + (k % 6) + 0.3), quem = nomes[(s + k) % 4], g = `Grupo ${((s + k) % 3) + 1}`;
+    espalhados.push({ id: `p${s}-${k}`, nome: quem, grupo: g, acao: 'saida', territorio: String((s + k) % 18 + 1), faces: k % 3 ? [] : [ids[(s * 13 + k) % ids.length]], feitas: ids.slice((s * 17 + k * 5) % 200, (s * 17 + k * 5) % 200 + (k % 4) + 1), em });
+  }
   registros = [
+    ...espalhados,
     { id: 'r1', nome: 'Carlos', grupo: 'Grupo 2', acao: 'saida', territorio: '1', faces: [idFace('1', '1', 'A'), idFace('1', '2', 'C')], feitas: [idFace('1', '1', 'B')], em: atras(1) },
     { id: 'r2', nome: 'Paula', grupo: '', acao: 'feita', faces: [idFace('2', '3', 'D')], em: atras(2) },
   ];

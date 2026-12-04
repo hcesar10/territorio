@@ -1,7 +1,7 @@
 // Service worker: guarda o app (e o SDK do Firebase) na instalação para abrir sem internet.
 // Modelo: o build.py troca a versão e a lista de arquivos e grava o sw.js.
 // Os dados (Firestore) não passam por aqui: o próprio Firestore guarda o cache dele no aparelho.
-const VERSAO = 'territorio2-797446fbf3'; // 'territorio2-': formato com o botão Atualizar (o antigo era 'territorio-')
+const VERSAO = 'territorio2-eacc50ba3f'; // 'territorio2-': formato com o botão Atualizar (o antigo era 'territorio-')
 const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/data.js', 'js/store.js', 'js/territorios.js', 'icons/apple-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
 
