@@ -98,6 +98,7 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 .lado .traco { stroke-width: calc(9px * var(--k, 1)); stroke-linecap: round; stroke: var(--nunca); transition: stroke .15s, stroke-width .15s; }
 .lado.pode .traco { stroke: var(--verde); } .lado.atencao .traco { stroke: var(--amarelo); } .lado.nao .traco { stroke: var(--vermelho); }
 .lado.aberta .traco { stroke: var(--azul); stroke-width: calc(12px * var(--k, 1)); }
+.lado.excluida .traco { stroke: #b9b2a3; stroke-width: calc(3px * var(--k, 1)); stroke-dasharray: calc(6px * var(--k, 1)) calc(6px * var(--k, 1)); } /* só o responsável vê: tocar para restaurar */
 .lado.apagada .traco { stroke: #cfcabf; stroke-width: calc(5px * var(--k, 1)); stroke-dasharray: calc(1px * var(--k, 1)) calc(10px * var(--k, 1)); }
 .lado:active .traco { stroke-width: calc(14px * var(--k, 1)); }
 .quadras { padding: 6px 14px; }
@@ -155,10 +156,11 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 .alerta-forte .botao.claro { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .6); }
 .grande-alerta b { font-size: 22px; }
 @keyframes pulso { 50% { transform: scale(1.015); box-shadow: 0 8px 28px rgba(180, 35, 24, .5); } }
-.designado { display: flex; align-items: center; gap: 10px; background: var(--card); border: 1px solid var(--linha); border-radius: 14px; padding: 10px 12px; font-size: 15.5px; }
-.designado > span { flex: 1; }
-.designado.livre, .livre { color: #8a1c12; }
+.livre { color: #8a1c12; }
 .terr-item .ic { width: 16px; height: 16px; vertical-align: -3px; }
+.noite-item .terr-linha .ic { width: 22px; height: 22px; color: var(--fraco); }
+.noite-qtd { display: flex; align-items: center; gap: 8px; color: var(--azul); font-weight: 700; font-size: 17px; }
+.noite-qtd .ic { width: 20px; height: 20px; }
 .mini.azul { color: var(--azul); }
 .selo.vermelho { background: #fde2df; color: #b42318; }
 .sem-terr { border: 2px solid #b42318; }
@@ -297,3 +299,14 @@ body:has(#atualizar) .tela { padding-bottom: calc(var(--sb) + 200px); }
 #atualizar .botao { background: #fff; color: var(--azul); }
 .passos { display: grid; gap: 10px; padding-left: 22px; font-size: 16.5px; }
 .ic.em-linha { width: 20px; height: 20px; vertical-align: -4px; }
+
+/* relatório: prazo, envio fechado e lembrete do dia 1 ao 10 */
+.prazo-rel { display: flex; align-items: center; gap: 8px; font-size: 15.5px; color: var(--azul2); }
+.prazo-rel .ic { width: 20px; height: 20px; }
+.prazo-rel > span { min-width: 0; overflow-wrap: anywhere; }
+.rel-fechado { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 14px; }
+.rel-fechado > .ic { color: var(--fraco); }
+.rel-fechado p + p { margin-top: 6px; }
+.faixa-rel { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; text-align: left; background: #eef2ff; color: #1e3a8a; border: 1.5px solid #c7d2fe; border-radius: 14px; padding: 12px 14px; font-size: 15px; min-height: 56px; }
+.faixa-rel b { display: block; font-size: 16.5px; }
+.faixa-rel .ic { width: 24px; height: 24px; }

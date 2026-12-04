@@ -10,7 +10,7 @@ export const demo = !FIREBASE;
 export let sessao = null; // { nome, nivel: 'pregador' | 'responsavel' (chefe de grupo) | 'admin' (responsável pelos territórios) | 'master' }
 
 // Cadastro feito pelo admin: grupos e pessoas. O grupo de quem entra sai daqui, pelo nome.
-export let cadastro = { grupos: [], pessoas: [], designacoes: {}, lados: {} };
+export let cadastro = { grupos: [], pessoas: [], designacoes: {}, lados: {}, excluidas: {} };
 // pessoas: [{ nome, grupo }] · designacoes: { <território>: { grupo, desde } } · lados: { <face>: 'par' | 'impar' } (ajuste do admin)
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const grupoDe = (nome) => cadastro.pessoas.find((p) => norm(p.nome) === norm(nome))?.grupo || '';
@@ -111,7 +111,7 @@ function ouvir() {
     const x = d.exists() ? d.data() : {};
     const des = {};
     for (const [t, v] of Object.entries(x.designacoes || {})) des[t] = { grupo: v.grupo, desde: paraData(v.desde) };
-    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, chefesChaves: x.chefesChaves || [] };
+    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, excluidas: x.excluidas || {}, chefesChaves: x.chefesChaves || [] };
     avisar('cadastro');
   }, erroDeLeitura));
 }
@@ -123,6 +123,7 @@ export function salvarCadastro(novo, extra = null) {
     pessoas: novo.pessoas.map((p) => ({ nome: p.nome, grupo: p.grupo || '', chefe: !!p.chefe })),
     designacoes: { ...(novo.designacoes ?? cadastro.designacoes) },
     lados: { ...(novo.lados ?? cadastro.lados) },
+    excluidas: { ...(novo.excluidas ?? cadastro.excluidas ?? {}) }, // faces sem casas que o responsável tirou do app
   };
   // chaves dos chefes de grupo: as regras do servidor usam para deixar o responsável que também é chefe ver os relatórios
   cadastro.chefesChaves = cadastro.pessoas.filter((p) => p.chefe && p.grupo).map((p) => chaveNome(p.nome));
@@ -155,6 +156,19 @@ export function revogar(tId) {
   const des = { ...cadastro.designacoes };
   delete des[tId];
   salvarCadastro({ ...cadastro, designacoes: des }, (lote) => anotar(lote, registro({ acao: 'revogado', territorio: tId, de: antes })));
+}
+
+/** Admin: recolhe TODOS os territórios (todos ficam livres; um registro por território). */
+export function revogarTodos() {
+  const antes = Object.entries(cadastro.designacoes || {});
+  salvarCadastro({ ...cadastro, designacoes: {} }, (lote) => { for (const [tId, v] of antes) anotar(lote, registro({ acao: 'revogado', territorio: tId, de: v.grupo || '' })); });
+}
+
+/** Admin: exclui (ou restaura) uma face que não tem casas: some do mapa, da lista e da noite para todos. */
+export function excluirFace(id, excluir = true) {
+  const ex = { ...(cadastro.excluidas || {}) };
+  if (excluir) ex[id] = true; else delete ex[id];
+  salvarCadastro({ ...cadastro, excluidas: ex });
 }
 
 /** Admin: acerta se a face é do lado par ou ímpar. */
@@ -338,7 +352,7 @@ function semearDemo() {
   const dia = 864e5, h = Date.now();
   const atras = (n) => new Date(h - n * dia);
   cadastro = { grupos: ['Grupo 1', 'Grupo 2', 'Grupo 3'], pessoas: [{ nome: 'Ana', grupo: 'Grupo 1' }, { nome: 'Carlos', grupo: 'Grupo 2' }, { nome: 'Teste', grupo: 'Grupo 2' }, { nome: 'Rui', grupo: 'Grupo 1', chefe: true }], chefesChaves: ['rui'],
-    designacoes: { 1: { grupo: 'Grupo 2', desde: atras(40) }, 2: { grupo: 'Grupo 1', desde: atras(70) }, 4: { grupo: 'Grupo 1', desde: atras(12) } }, lados: {} };
+    designacoes: { 1: { grupo: 'Grupo 2', desde: atras(40) }, 2: { grupo: 'Grupo 1', desde: atras(70) }, 4: { grupo: 'Grupo 1', desde: atras(12) } }, lados: {}, excluidas: {} };
   const nomes = ['Ana', 'Carlos', 'Marta', 'João'];
   let i = 0;
   for (const t of TERRITORIOS) {

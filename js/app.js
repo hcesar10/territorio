@@ -22,7 +22,7 @@ const IC = {
   avancar: '<path d="m9 5 7 7-7 7"/>',
   bandeira: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   alerta: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17.5v.01"/>',
-  girar: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 9M20 4v5h-5"/><rect x="7" y="11" width="10" height="7" rx="1.5"/>',
+  girar: '<path d="M20 12a8 8 0 0 0-13.7-5.6L4 9M4 4v5h5"/><rect x="7" y="11" width="10" height="7" rx="1.5"/>', // seta para a esquerda (o lado de deitar o celular)
   baixar: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
   atualizar: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5L20 16M20 20v-4h-4"/>',
   compartilhar: '<path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/>',
@@ -134,6 +134,7 @@ function topo(titulo, extra = '', alertaAbaixo = false) {
     <button class="redondo" data-sair aria-label="Sair">${ic('sair')}</button>
   </header>
   ${alertaAbaixo ? '' : alertaGrupos()}
+  ${alertaAbaixo ? '' : faixaRelatorio()}
   ${faixaInstalar()}
   ${S.demo ? '<div class="faixa-demo">Modo demonstração: dados de exemplo, nada é gravado.</div>' : ''}
   ${off ? `<div class="faixa-off">${ic('nuvem')}<span>${navigator.onLine ? 'Enviando…' : 'Sem internet. O que você marcar vai ser enviado quando a conexão voltar.'}</span></div>` : ''}
@@ -172,7 +173,7 @@ function telaEntrar(erro = '', digitado = null) {
       await S.entrar(nome, senha);
       localStorage.setItem('territorio.nome', nome);
       ir(location.hash.slice(1) || 'lista', true);
-      lembrarAoAbrir = true; lembrarAdmin();
+      lembrarAoAbrir = true; lembrarAdmin(); conferirRelatorio();
     } catch (err) {
       console.warn(err);
       telaEntrar(err.code === 'senha' ? 'Senha errada.' : err.code === 'sem-internet' ? 'Sem internet. Para entrar pela primeira vez precisa de conexão.' : 'Não deu para entrar agora. Tente de novo.', dig);
@@ -181,54 +182,48 @@ function telaEntrar(erro = '', digitado = null) {
 }
 
 // ---------- lista de faces disponíveis
-let filtroBairro = '';
+/** Faces que existem no app: sem as que o responsável excluiu (lado sem casas). */
+const excluida = (id) => !!S.cadastro.excluidas?.[id];
+const facesVivas = (t) => facesDo(t).filter((f) => !excluida(f.id));
 function telaLista() {
-  const bairros = [...new Set(TERRITORIOS.map((t) => t.bairro))];
-  // lista única: a face mandada para a noite há mais tempo primeiro
-  const fs = [];
+  // um cartão por território com faces na noite; primeiro o que tem a face mandada para a noite há mais tempo
+  const grupos = [];
   for (const t of TERRITORIOS) {
-    if (filtroBairro && t.bairro !== filtroBairro) continue;
-    for (const f of facesDo(t)) if (aberta(f.id)) fs.push({ ...f, t, d: S.faces.get(f.id) });
+    const fs = facesVivas(t).filter((f) => aberta(f.id));
+    if (!fs.length) continue;
+    const velha = Math.min(...fs.map((f) => S.faces.get(f.id)?.abertaEm?.getTime() ?? -Infinity));
+    grupos.push({ t, n: fs.length, velha });
   }
-  const velha = (f) => (f.d.abertaEm ? f.d.abertaEm.getTime() : -Infinity);
-  fs.sort((a, b) => velha(a) - velha(b));
-  const total = fs.length;
+  grupos.sort((a, b) => a.velha - b.velha);
+  const total = grupos.reduce((s, g) => s + g.n, 0);
   return `<main class="tela">
     ${topo('Faces para a noite')}
     <section class="destaque"><b>${total}</b><span>${total === 1 ? 'face do sol esperando a noite' : 'faces do sol esperando a noite'}</span></section>
-    ${bairros.length > 1 ? `<div class="chips" role="group" aria-label="Bairro">${['', ...bairros].map((b) => `<button class="chip${b === filtroBairro ? ' sel' : ''}" data-bairro="${esc(b)}" aria-pressed="${b === filtroBairro}">${b ? esc(b) : 'Todos'}</button>`).join('')}</div>` : ''}
-    ${total ? '<p class="fraco pequeno">Primeiro as mandadas para a noite há mais tempo.</p>' : `<div class="vazio">${ic('check', 'ic grande')}<b>Nenhuma face para a noite.</b><span class="fraco">Quando um chefe de grupo mandar uma face do sol para a noite, ela aparece aqui.</span></div>`}
-    ${total ? `<section class="cartao terr">${fs.map((f) => `<div class="face-linha">
-        ${selo(f, 'aberta')}
-        <div class="face-txt"><b>${nomeFace(f)}</b>
-          ${f.entre.length ? `<span class="pequeno">${entreTxt(f)}</span>` : ''}
-          <button class="link-terr" data-ir="mapa/${esc(f.t.id)}">${ic('mapa')} ${esc(f.t.nome)} · ${esc(f.t.bairro)}</button>
-          <span class="pequeno fraco">${ic('lua')} Na noite ${f.d.abertaEm ? haQuanto(f.d.abertaEm) : ''}${f.d.abertaPor ? `, por ${esc(f.d.abertaPor)}${f.d.abertaGrupo ? ` (${esc(f.d.abertaGrupo)})` : ''}` : ''} · última vez: ${quando(f.d.ultima)}</span>
-        </div>
-        <button class="botao" data-fiz="${esc(f.id)}">Fiz</button>
-      </div>`).join('')}</section>` : ''}
+    ${total ? '<p class="fraco pequeno">Primeiro os territórios com face na noite há mais tempo. Toque para abrir o mapa.</p>' : `<div class="vazio">${ic('check', 'ic grande')}<b>Nenhuma face para a noite.</b><span class="fraco">Quando um chefe de grupo mandar uma face do sol para a noite, ela aparece aqui.</span></div>`}
+    ${grupos.map(({ t, n }) => `<button class="cartao terr-item noite-item" data-ir="mapa/${esc(t.id)}">
+        <div class="terr-linha"><h2>${esc(t.nome)}</h2>${ic('avancar')}</div>
+        <span class="noite-qtd">${ic('lua')} ${n === 1 ? '1 face para fazer à noite' : `${n} faces para fazer à noite`}</span>
+      </button>`).join('')}
   </main>`;
 }
 
 // ---------- territórios
 function resumo(t) {
-  const fs = facesDo(t), cont = { pode: 0, atencao: 0, nao: 0, nunca: 0 };
+  const fs = facesVivas(t), cont = { pode: 0, atencao: 0, nao: 0, nunca: 0 };
   let abertas = 0;
   for (const f of fs) { cont[faixa(S.faces.get(f.id))]++; if (aberta(f.id)) abertas++; }
   return { total: fs.length, cont, abertas };
 }
 function telaTerritorios() {
-  const porBairro = {};
-  for (const t of TERRITORIOS) (porBairro[t.bairro] ||= []).push(t);
+  const ordem = [...TERRITORIOS].sort((a, b) => Number(a.id) - Number(b.id)); // ordem numérica, sem separar por bairro
   return `<main class="tela">
     ${topo('Territórios')}
     ${legenda()}
-    ${Object.entries(porBairro).map(([b, ts]) => `<h3 class="sec">${esc(b)}</h3>
-      ${ts.map((t) => { const r = resumo(t); return `<button class="cartao terr-item" data-ir="mapa/${esc(t.id)}">
+    ${ordem.map((t) => { const r = resumo(t); return `<button class="cartao terr-item" data-ir="mapa/${esc(t.id)}">
         <div class="terr-linha"><h2>${esc(t.nome)}</h2>${r.abertas ? `<span class="selo">${r.abertas} para a noite</span>` : ''}</div>
         <div class="barra" aria-label="${FAIXAS.map(([k, n]) => `${r.cont[k]} ${n.toLowerCase()}`).join(', ')}">${FAIXAS.map(([k]) => r.cont[k] ? `<i class="${k}" style="flex:${r.cont[k]}"></i>` : '').join('')}</div>
-        <span class="pequeno ${designacao(t.id) ? '' : 'livre'}">${designacao(t.id) ? `${ic('bandeira')} ${esc(designacao(t.id).grupo)} · desde ${dataCurta(designacao(t.id).desde)}` : 'Livre · sem grupo'} <span class="fraco">· ${r.total} faces</span></span>
-      </button>`; }).join('')}`).join('')}
+        <span class="pequeno ${designacao(t.id) ? '' : 'livre'}">${designacao(t.id) ? `${ic('bandeira')} ${esc(designacao(t.id).grupo)} · desde ${dataCurta(designacao(t.id).desde)}` : 'Livre · sem grupo'} <span class="fraco">· ${esc(t.bairro)} · ${r.total} faces</span></span>
+      </button>`; }).join('')}
   </main>`;
 }
 const legenda = (comLista = true) => `<div class="legenda">${FAIXAS.map(([k, n, d]) => `<span><i class="${k}"></i><span><b>${n}</b><small>${d}</small></span></span>`).join('')}${comLista ? '<span><i class="aberta"></i><span><b>Para a noite</b><small>face do sol</small></span></span>' : ''}</div>`;
@@ -311,7 +306,7 @@ function mudarZoom(passo) {
 }
 
 function mapaSVG(t, fator = 1, escalaDada = 0, passada = 0) {
-  const fs = facesDo(t);
+  const fs = facesDo(t), vivas = fs.filter((f) => !excluida(f.id)), desenhadas = admin() && !selecionando ? fs : vivas;
   const todos = [...t.quadras.flatMap(pontosDa), ...(t.pracas || []).flat()];
   const rua = t.rua || RUA; // largura da rua neste mapa
   const xs = todos.map((p) => p[0]), ys = todos.map((p) => p[1]);
@@ -335,11 +330,11 @@ function mapaSVG(t, fator = 1, escalaDada = 0, passada = 0) {
   const recuoBase = Math.max(5 * k, tam0 * 0.4 + 8 * k - rua / 2); // com folga: a rua de dentro costuma ser um pouco mais estreita que a média
   const recuoDe = (P) => Math.max(Math.min(5 * k, espessura(P) * 0.3), Math.min(recuoBase, espessura(P) * 0.3));
   const compDe = (f) => Math.hypot(f.ate[0] - f.de[0], f.ate[1] - f.de[1]);
-  const lados = [...fs].sort((x, y) => compDe(y) - compDe(x)).map((f) => { // as curtas por último = por cima: continuam tocáveis
+  const lados = [...desenhadas].sort((x, y) => compDe(y) - compDe(x)).map((f) => { // as curtas por último = por cima: continuam tocáveis
     const q = t.quadras.find((x) => x.id === f.q), P = pontosDa(q), c = centro(P);
     const [a, b] = recolher(f.de, f.ate, c, k, recuoDe(P));
     const marcado = selecionando ? selecionando.has(f.id) : aberta(f.id);
-    const cls = selecionando ? clsSel(f.id) : marcado ? 'aberta' : faixa(S.faces.get(f.id));
+    const cls = excluida(f.id) ? 'excluida' : selecionando ? clsSel(f.id) : marcado ? 'aberta' : faixa(S.faces.get(f.id));
     return `<g class="lado ${cls}" data-face="${esc(f.id)}" role="button" tabindex="0" aria-label="${esc(`${f.rua}, lado ${LADO_NOME[ladoDe(f)]}`)}">
       <line class="toque" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
       <line class="traco" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>
@@ -396,7 +391,7 @@ function mapaSVG(t, fator = 1, escalaDada = 0, passada = 0) {
   }
   const conflita = (c, o) => segDist(c.a, c.b, o.a, o.b) <= folgaMin(c.a, c.b, c.tam, o);
   // o nome não pode sentar no traço de uma face (apaga a cor, que é a informação principal) nem cobrir rotatória pequena
-  const tracos = fs.map((f) => { const q = t.quadras.find((x) => x.id === f.q); const [a, b] = recolher(f.de, f.ate, centro(pontosDa(q)), k, recuoDe(pontosDa(q))); return { a, b }; });
+  const tracos = vivas.map((f) => { const q = t.quadras.find((x) => x.id === f.q); const [a, b] = recolher(f.de, f.ate, centro(pontosDa(q)), k, recuoDe(pontosDa(q))); return { a, b }; });
   const pequenas = (t.pracas || []).filter((pr) => { const xs3 = pr.map((p) => p[0]), ys3 = pr.map((p) => p[1]); return Math.max(Math.max(...xs3) - Math.min(...xs3), Math.max(...ys3) - Math.min(...ys3)) < rua * 3; })
     .map((pr) => { const cp = centro(pr); return { cp, raio: Math.max(...pr.map((p) => Math.hypot(p[0] - cp[0], p[1] - cp[1]))) }; });
   const limpo = (c) => tracos.every((tr) => segDist(c.a, c.b, tr.a, tr.b) >= c.tam * 0.4 + 5 * k) && pequenas.every((pq) => distSeg(pq.cp, c.a, c.b) >= pq.raio + c.tam * 0.45);
@@ -544,7 +539,7 @@ function telaMapa(id) {
     ${alternar()}
     ${corpo(t)}
     ${alertaGrupos()}
-    <div class="designado ${designacao(t.id) ? '' : 'livre'}">${ic('bandeira')}<span>${designacao(t.id) ? `Designado ao <b>${esc(designacao(t.id).grupo)}</b> desde ${dataCurta(designacao(t.id).desde)} (${haQuanto(designacao(t.id).desde)})` : 'Livre: não está designado a nenhum grupo'}</span>${admin() ? '<button class="mini azul" data-ir="designar">Mudar</button>' : ''}</div>
+    ${faixaRelatorio()}
     ${podeRegistrar(t.id) ? `<button class="botao grande verde" data-saida="${esc(t.id)}">${ic('check')} Marcar as faces feitas hoje</button>` : podeMarcar(t.id) ? '<p class="aviso-terr">Toque numa face para marcar que pregou nela.</p>' : `<p class="aviso-terr">${designacao(t.id) ? `Este território é do <b>${esc(designacao(t.id).grupo)}</b>.` : 'Este território não está designado a nenhum grupo.'} Aqui você só marca as faces que estiverem na noite (azul).</p>`}
     ${legenda()}
     <p class="fraco pequeno centro">Toque numa face para ver quando foi pregada pela última vez.</p>
@@ -553,7 +548,7 @@ function telaMapa(id) {
 /** Faces do território agrupadas por rua (o jeito que se procura na rua). */
 function chipsDeFaces(t) {
   const porRua = new Map();
-  for (const f of facesDo(t)) { if (!porRua.has(f.rua)) porRua.set(f.rua, []); porRua.get(f.rua).push(f); }
+  for (const f of facesVivas(t)) { if (!porRua.has(f.rua)) porRua.set(f.rua, []); porRua.get(f.rua).push(f); }
   const ruas = [...porRua.entries()].sort((x, y) => x[0].localeCompare(y[0], 'pt-BR'));
   return `<section class="cartao quadras">${ruas.map(([rua, fs]) => `<div class="rua-bloco"><h3 class="rua-nome">${esc(rua)}</h3>
     ${fs.sort((x, y) => ladoDe(x).localeCompare(ladoDe(y)) || entreTxt(x).localeCompare(entreTxt(y), 'pt-BR')).map((f) => {
@@ -573,13 +568,20 @@ const relativo = (d) => { const n = dias(d); return n === 0 ? 'hoje' : n === 1 ?
 
 function folhaFace(id) {
   const f = face(id), t = territorio(f.t), d = S.faces.get(id);
+  if (excluida(id)) { // só o responsável vê a face excluída (tracejada no mapa): pode trazer de volta
+    return folha(`<h2>${nomeFace(f)}</h2>${f.entre.length ? `<div>${entreTxt(f)}</div>` : ''}<span class="fraco">${esc(t.nome)} · ${esc(t.bairro)}</span>
+      <p class="aviso-terr">Esta face foi <b>excluída</b> porque não tem casas. Ela não aparece para ninguém, nem na noite.</p>
+      <button class="botao grande" data-restaurar>Restaurar face</button><button class="botao claro" data-fechar>Fechar</button>`, (el) => {
+      $('[data-restaurar]', el).addEventListener('click', () => { fechar(); S.excluirFace(id, false); avisar('Face restaurada.', 'ok'); });
+    });
+  }
   const naLista = d?.status === 'aberta';
   const hoje = new Date(), minimo = new Date(hoje.getFullYear() - 1, hoje.getMonth(), hoje.getDate());
   let dia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   const extras = [], chefe = podeRegistrar(f.t);
   if (chefe && d && 'antesUltima' in d && d.feitaPor) extras.push(`<button class="botao claro perigo-txt" data-acao="desfazer">Desfazer o registro de ${esc(d.feitaPor)} (${dataCurta(d.ultima)})</button>`);
   if (chefe) extras.push(naLista ? '<button class="botao claro" data-acao="tirar">Tirar da noite (sem marcar feita)</button>' : `<button class="botao claro azul-txt" data-acao="colocar">${ic('lua')} Mandar para a noite (face do sol)</button>`);
-  if (admin()) extras.push(`${S.cadastro.lados?.[id] ? '' : '<p class="fraco pequeno">O lado ímpar/par desta face ainda é provisório (não vem no cartão). Confira na rua e corrija se precisar.</p>'}<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button>`);
+  if (admin()) extras.push(`${S.cadastro.lados?.[id] ? '' : '<p class="fraco pequeno">O lado ímpar/par desta face ainda é provisório (não vem no cartão). Confira na rua e corrija se precisar.</p>'}<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button><button class="botao claro perigo-txt" data-acao="excluir">Excluir face (não tem casas)</button>`);
   folha(`<div class="folha-topo">${selo(f, naLista ? 'aberta' : faixa(d), 'grande')}<div><h2>${nomeFace(f)}</h2>${f.entre.length ? `<div>${entreTxt(f)}</div>` : ''}<span class="fraco">${esc(t.nome)} · ${esc(t.bairro)}</span></div></div>
     <dl class="dados">
       <dt>Última vez pregada</dt><dd>${d?.ultima ? `${quando(d.ultima)}${d.feitaPor ? ` · ${esc(d.feitaPor)}` : ''}` : 'Sem registro'}</dd>
@@ -618,6 +620,13 @@ function folhaFace(id) {
       if (a === 'desfazer') { if (S.desfazer(id)) avisar('Registro desfeito.', 'ok'); }
       if (a === 'tirar') { S.tirarDaLista(id); avisar('Face tirada da noite.'); }
       if (a === 'colocar') { S.colocarNaLista(id); avisar('Face do sol mandada para a noite.', 'ok'); }
+      if (a === 'excluir') {
+        return folha(`<h2>Excluir ${nomeFace(f)}?</h2><p class="fraco">${f.entre.length ? `${entreTxt(f)} · ` : ''}${esc(t.nome)}</p>
+          <p>Use quando este lado <b>não tem casas</b>. A face some do mapa, da lista e da noite para todos. Você pode restaurar depois tocando nela no mapa (fica tracejada só para o responsável).</p>
+          <button class="botao grande perigo" data-confirma>Excluir face</button><button class="botao claro" data-fechar>Cancelar</button>`, (el2) => {
+          $('[data-confirma]', el2).addEventListener('click', () => { fechar(); S.excluirFace(id, true); avisar('Face excluída.', 'ok'); });
+        });
+      }
       if (a === 'lado') { const novo = ladoDe(f) === 'impar' ? 'par' : 'impar'; S.trocarLado(id, novo); avisar(`Agora é lado ${LADO_NOME[novo]}.`, 'ok'); }
     }));
   });
@@ -675,8 +684,18 @@ function telaHistorico() {
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const nomeMes = (m) => MESES[Number(m.slice(5, 7)) - 1];
 const Mes = (m) => nomeMes(m)[0].toUpperCase() + nomeMes(m).slice(1);
+// Janela do relatório: só do dia 25 ao dia 10. De 1 a 10 vale o mês anterior; de 25 ao fim, o mês que está acabando.
+// Do dia 11 ao 24 o envio fica fechado. (No modo demonstração dá para fingir outro dia: localStorage 'territorio.hojeTeste'.)
+const hoje = () => (S.demo && localStorage.getItem('territorio.hojeTeste') ? new Date(localStorage.getItem('territorio.hojeTeste')) : new Date());
+function janelaRelatorio(h = hoje()) {
+  const d = h.getDate(), y = h.getFullYear(), m = h.getMonth();
+  if (d >= 25) return { aberta: true, mes: S.mesDe(new Date(y, m, 1)), ate: new Date(y, m + 1, 10) };
+  if (d <= 10) return { aberta: true, mes: S.mesDe(new Date(y, m - 1, 1)), ate: new Date(y, m, 10) };
+  return { aberta: false, mes: S.mesDe(new Date(y, m - 1, 1)), proximo: S.mesDe(new Date(y, m, 1)), abre: new Date(y, m, 25), ate: new Date(y, m + 1, 10) };
+}
+const diaMes = (d) => `${d.getDate()} de ${MESES[d.getMonth()]}`;
 function mesesDoRelatorio() {
-  const h = new Date();
+  const h = hoje();
   return [S.mesDe(new Date(h.getFullYear(), h.getMonth() - 1, 1)), S.mesDe(h)]; // o anterior (padrão) e o atual
 }
 const SEM_GRUPO = '__sem_grupo__';
@@ -684,7 +703,7 @@ let relMes = null, relVisao = 'meu';
 // relEstado.fase: carregando | form | enviando | pendente (só no celular) | enviado (servidor confirmou) | erro-leitura
 let relEstado = null;
 /** Ao sair (pelo botão ou porque a sessão caiu): nada do relatório de quem saiu fica para o próximo. */
-function zerarRelatorio() { relEstado = null; relLista = null; relVisao = 'meu'; relMes = null; relGrupoEscolhido = null; }
+function zerarRelatorio() { relEstado = null; relLista = null; relVisao = 'meu'; relMes = null; relGrupoEscolhido = null; lembreteRel = { mes: null, enviado: null }; }
 function carregarMeuRelatorio() {
   const mes = relMes;
   relEstado = { mes, fase: 'carregando' };
@@ -706,13 +725,14 @@ function carregarMeuRelatorio() {
 }
 
 function telaRelatorio() {
-  const meses = mesesDoRelatorio();
-  if (!relMes || !meses.includes(relMes)) relMes = meses[0];
+  const jan = janelaRelatorio();
   const chefe = veRelatorios();
+  const meses = chefe && relVisao === 'grupo' ? mesesDoRelatorio() : [jan.mes]; // o próprio relatório: só o mês da janela
+  if (!relMes || !meses.includes(relMes)) relMes = meses[0];
   const seg = (lista, atual, attr) => `<div class="seg" role="group">${lista.map(([v, n]) => `<button type="button" ${attr}="${v}" aria-pressed="${v === atual}">${n}</button>`).join('')}</div>`;
   const topoRel = `${topo('Relatório')}
     ${chefe ? seg([['meu', 'Meu relatório'], ['grupo', master() ? 'Dos grupos' : 'Do meu grupo']], relVisao, 'data-rel-visao') : ''}
-    ${seg(meses.map((m) => [m, Mes(m)]), relMes, 'data-rel-mes')}`;
+    ${meses.length > 1 ? seg(meses.map((m) => [m, Mes(m)]), relMes, 'data-rel-mes') : ''}`;
   if (chefe && relVisao === 'grupo') return `<main class="tela">${topoRel}${blocoDoGrupo()}</main>`;
   if (!relEstado || relEstado.mes !== relMes) carregarMeuRelatorio();
   const e = relEstado, m = nomeMes(relMes);
@@ -737,14 +757,24 @@ function telaRelatorio() {
           <dt>Estudos bíblicos</dt><dd>${r.estudos}</dd>
           <dt>Horas</dt><dd>${r.horas ?? '—'}</dd>
         </dl>
-        ${e.fase === 'enviando' ? '' : '<button class="botao claro" data-rel-corrigir>Corrigir</button>'}
+        ${e.fase === 'enviando' || !jan.aberta ? '' : '<button class="botao claro" data-rel-corrigir>Corrigir</button>'}
+        ${jan.aberta ? '' : `<p class="fraco pequeno">O prazo acabou no dia 10. O de ${MESES[jan.abre.getMonth()]} abre no dia ${diaMes(jan.abre)}.</p>`}
       </section>
+    </main>`;
+  }
+  if (!jan.aberta) {
+    return `<main class="tela">${topoRel}
+      <section class="cartao bloco rel-fechado">${ic('relogio', 'ic grande')}<div><h2>Envio fechado agora</h2>
+        <p>O relatório só pode ser mandado do <b>dia 25 ao dia 10</b>.</p>
+        <p>O de <b>${nomeMes(jan.proximo)}</b> pode ser mandado de <b>${diaMes(jan.abre)}</b> até <b>${diaMes(jan.ate)}</b>.</p>
+        <p class="fraco pequeno">O de ${m} não foi enviado e o prazo acabou no dia 10.</p></div></section>
     </main>`;
   }
   // formulário (novo, corrigindo ou depois de uma recusa)
   const v = e.dados && (e.editando || e.erroEnvio) ? e.dados : { participou: true, estudos: 0, horas: null };
   const desl = v.participou ? '' : 'disabled';
   return `<main class="tela">${topoRel}
+    <p class="prazo-rel">${ic('relogio')}<span>Relatório de <b>${m}</b> · pode mandar até <b>${diaMes(jan.ate)}</b></span></p>
     ${e.erroEnvio ? '<div class="alerta-forte" role="alert"><div><b>Não foi enviado.</b><span>O servidor não aceitou. Confira e toque em Enviar de novo. Se continuar, saia do app e entre de novo.</span></div></div>' : ''}
     <form class="cartao form rel" data-form="relatorio" data-chave="relatorio-${relMes}-${e.editando ? 'corrigir' : 'novo'}" novalidate>
       <label class="check-grande"><input type="checkbox" name="participou" ${v.participou ? 'checked' : ''}><span>Participei de alguma forma no ministério durante o mês</span></label>
@@ -846,7 +876,10 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   const v = lerFormRelatorio(f);
   if (!v) return;
+  const jan = janelaRelatorio();
+  if (!jan.aberta || v.mes !== jan.mes) { avisar('O prazo deste relatório acabou. Ele só pode ser mandado do dia 25 ao dia 10.', 'erro'); relEstado = null; render(); return; }
   limparAvisos();
+  if (lembreteRel.mes === v.mes) lembreteRel.enviado = true;
   const { dados, confirmacao } = S.enviarRelatorio(v);
   const mes = v.mes;
   const focar = () => $('[data-foco-comp]', app)?.focus({ preventScroll: true });
@@ -877,8 +910,10 @@ function telaDesignacoes() {
   const des = S.cadastro.designacoes || {};
   const livres = TERRITORIOS.filter((t) => !des[t.id]);
   const grupos = S.cadastro.grupos;
+  const designados = TERRITORIOS.filter((t) => des[t.id]).length;
   return `<main class="tela">
     ${topo('Designações')}
+    ${designados ? `<button class="botao claro perigo-txt" data-recolher-todos>${ic('bandeira')} Recolher todos os territórios (${designados})</button>` : ''}
     ${grupos.length ? '' : '<p class="fraco">Cadastre os grupos na aba Cadastro primeiro.</p>'}
     ${grupos.map((g) => {
       const ts = TERRITORIOS.filter((t) => des[t.id]?.grupo === g);
@@ -893,6 +928,15 @@ function telaDesignacoes() {
       ${livres.length ? `<ul class="cad-lista">${livres.map((t) => `<li><span class="cad-nome">${esc(t.nome)}<small class="fraco">${esc(t.bairro)}</small></span></li>`).join('')}</ul>` : '<p class="fraco">Todos os territórios estão designados.</p>'}
     </section>
   </main>`;
+}
+function recolherTodos() {
+  const n = TERRITORIOS.filter((t) => S.cadastro.designacoes?.[t.id]).length;
+  folha(`<h2>Recolher todos os ${n} territórios?</h2>
+    <p class="erro">Todos os grupos vão ficar sem território, e nenhum grupo pode pregar assim até receber outro.</p>
+    <p class="fraco">Os territórios ficam livres. O histórico das faces continua.</p>
+    <button class="botao grande perigo" data-confirma>Recolher todos</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    $('[data-confirma]', f).addEventListener('click', () => { fechar(); S.revogarTodos(); avisar('Todos os territórios foram recolhidos.', 'ok'); });
+  });
 }
 function escolherTerritorio(g) {
   const des = S.cadastro.designacoes || {};
@@ -1056,7 +1100,7 @@ let rota = '';
 // histórico: sem aba, vai virar o painel do admin (os registros continuam sendo gravados)
 const TELAS = { lista: telaLista, territorios: telaTerritorios, relatorio: telaRelatorio, historico: () => (admin() ? telaHistorico() : telaLista()), cadastro: () => (admin() ? telaCadastro() : telaLista()), designar: () => (admin() ? telaDesignacoes() : telaLista()) };
 function montarAbas() {
-  const lista = [['lista', 'lista', 'Noite'], ['territorios', 'mapa', 'Territórios'], ['relatorio', 'relatorio', 'Relatório']];
+  const lista = [['lista', 'lua', 'Noite'], ['territorios', 'mapa', 'Territórios'], ['relatorio', 'relatorio', 'Relatório']];
   if (admin()) lista.push(['designar', 'bandeira', 'Designar'], ['cadastro', 'pessoas', 'Cadastro']);
   const html = lista.map(([r, i, n]) => `<button data-ir="${r}">${ic(i)}<span>${n}</span></button>`).join('');
   if (abas.dataset.html !== html) { abas.innerHTML = html; abas.dataset.html = html; }
@@ -1117,8 +1161,9 @@ addEventListener('popstate', () => { ir(location.hash.slice(1) || 'lista', true)
 
 // cliques
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-ampliar],[data-zoom],[data-zoom-fechar],[data-zoom-girar],[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-escolher-grupo],[data-visao],[data-ir],[data-fiz],[data-face],[data-bairro],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
+  const el = e.target.closest('[data-ampliar],[data-zoom],[data-zoom-fechar],[data-zoom-girar],[data-rel-tentar],[data-rel-grupo],[data-rel-visao],[data-rel-mes],[data-rel-passo],[data-rel-corrigir],[data-rel-cancelar],[data-rel-atualizar],[data-ativar-avisos],[data-designar-grupo],[data-recolher-todos],[data-revogar],[data-tirar-grupo],[data-tirar-pessoa],[data-escolher-grupo],[data-visao],[data-ir],[data-face],[data-saida],[data-salvar-saida],[data-cancelar-saida],[data-sair],[data-recarregar]');
   if (!el || sobre.contains(el)) return;
+  if (el.dataset.recolherTodos !== undefined) { recolherTodos(); return; }
   if (el.dataset.escolherGrupo) { escolherGrupo(+el.dataset.escolherGrupo); return; }
   if (el.dataset.visao) { visao = el.dataset.visao; render(); return; }
   if (el.dataset.relVisao) { relVisao = el.dataset.relVisao; render(); $(`[data-rel-visao="${relVisao}"]`)?.focus(); return; }
@@ -1149,8 +1194,6 @@ document.addEventListener('click', (e) => {
   if (el.dataset.tirarPessoa !== undefined) return tirarPessoa(+el.dataset.tirarPessoa);
   if (el.dataset.cancelarSaida !== undefined || (el.dataset.cancelar !== undefined && selecionando)) { selecionando = null; render(); return; }
   if (el.dataset.ir) return ir(el.dataset.ir);
-  if (el.dataset.fiz) return folhaFace(el.dataset.fiz);
-  if (el.dataset.bairro !== undefined) { filtroBairro = el.dataset.bairro; render(); return; }
   if (el.dataset.saida) { selecionando = new Set(); modoSel = 'feitas'; fixas = new Set(); render(); scrollTo(0, 0); return; }
   if (el.dataset.salvarSaida !== undefined) return salvarSaida(rota.split('/')[1]);
   if (el.dataset.recarregar !== undefined) { historico = null; render(); return; }
@@ -1190,8 +1233,36 @@ addEventListener('offline', () => S.sessao && render());
   if (rascunho?.relMes) relMes = rascunho.relMes; // volta no mês que estava escolhido no Relatório
   const veioDeAtualizar = !!rascunho?.manual; // só o toque em Atualizar: a atualização sozinha ao abrir mantém o aviso "ao abrir" do admin
   if (veioDeAtualizar) lembrarAoAbrir = false; // recarregou pelo Atualizar: o alerta do admin não cobre o que foi devolvido (volta no lembrete normal)
-  if (S.sessao) { ir(rota, true); if (!veioDeAtualizar) lembrarAdmin(); } else { telaEntrar('', rascunho?.entrarNome ? { nome: rascunho.entrarNome } : null); rascunho = null; }
+  if (S.sessao) { ir(rota, true); if (!veioDeAtualizar) lembrarAdmin(); conferirRelatorio(); } else { telaEntrar('', rascunho?.entrarNome ? { nome: rascunho.entrarNome } : null); rascunho = null; }
 })();
+
+// ---------- lembrete do relatório: do dia 1 ao 10, enquanto a pessoa não mandou o do mês anterior
+let lembreteRel = { mes: null, enviado: null };
+function faixaRelatorio() {
+  const jan = janelaRelatorio(), d = hoje();
+  if (rota === 'relatorio' || !jan.aberta || d.getDate() > 10 || lembreteRel.mes !== jan.mes || lembreteRel.enviado !== false) return '';
+  const faltam = jan.ate.getDate() - d.getDate();
+  return `<button class="faixa-rel" data-ir="relatorio">${ic('relatorio')}<span><b>Mande seu relatório de ${nomeMes(jan.mes)}</b>${faltam ? `Até o dia 10 · ${faltam === 1 ? 'falta 1 dia' : `faltam ${faltam} dias`}` : 'Hoje é o último dia'}</span>${ic('avancar')}</button>`;
+}
+const LEMBRETE_REL = 'territorio.lembreteRel';
+async function conferirRelatorio() {
+  const jan = janelaRelatorio();
+  if (!S.sessao || !jan.aberta || hoje().getDate() > 10) return;
+  try {
+    const r = await S.meuRelatorio(jan.mes);
+    const antes = lembreteRel.enviado;
+    lembreteRel = { mes: jan.mes, enviado: !!r }; // meuRelatorio também acha o que ficou guardado no celular sem internet
+    if (lembreteRel.enviado !== antes && !sobre.className && rota !== 'relatorio') render();
+    const dia = hoje().toDateString();
+    if (!lembreteRel.enviado && 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem(LEMBRETE_REL) !== dia) {
+      localStorage.setItem(LEMBRETE_REL, dia);
+      const reg = await navigator.serviceWorker?.getRegistration();
+      const op = { body: `Mande até o dia 10 de ${MESES[jan.ate.getMonth()]}.`, tag: 'relatorio', icon: 'icons/icon-192.png', data: { url: './index.html#relatorio' } };
+      if (reg) await reg.showNotification(`Relatório de ${nomeMes(jan.mes)}`, op); else new Notification(`Relatório de ${nomeMes(jan.mes)}`, op);
+    }
+  } catch (e) { console.warn('lembrete do relatório', e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') conferirRelatorio(); });
 
 // ---------- instalar o app no celular
 // Android (Chrome): o navegador avisa que dá para instalar (beforeinstallprompt) e o botão abre a pergunta dele.
