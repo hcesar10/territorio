@@ -1,8 +1,8 @@
 // Service worker: guarda o app (e o SDK do Firebase) na instalação para abrir sem internet.
 // Modelo: o build.py troca a versão e a lista de arquivos e grava o sw.js.
 // Os dados (Firestore) não passam por aqui: o próprio Firestore guarda o cache dele no aparelho.
-const VERSAO = 'territorio2-542c011ba2'; // 'territorio2-': formato com o botão Atualizar (o antigo era 'territorio-')
-const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/data.js', 'js/store.js', 'js/territorios.js', 'icons/apple-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js'];
+const VERSAO = 'territorio2-894fa0a87b'; // 'territorio2-': formato com o botão Atualizar (o antigo era 'territorio-')
+const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/config.js', 'js/data.js', 'js/geo.js', 'js/store.js', 'js/territorios.js', 'icons/apple-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'vendor/leaflet/images/layers-2x.png', 'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-icon.png', 'vendor/leaflet/images/marker-shadow.png', 'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-app.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-auth.js', 'https://www.gstatic.com/firebasejs/12.12.0/firebase-firestore.js'];
 const SDK = 'https://www.gstatic.com/firebasejs/';
 
 // Versão nova: baixa tudo sem passar pelo cache do navegador (senão guardaria arquivo velho com o nome novo)
