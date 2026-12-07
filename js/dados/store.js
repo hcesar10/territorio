@@ -1,9 +1,12 @@
-// Dados compartilhados. Com FIREBASE configurado, tudo vai para o Firestore e chega na hora para todo mundo;
+// Dados compartilhados (camada de dados: nenhuma tela aqui). Com FIREBASE configurado, tudo vai para o Firestore e chega na hora para todo mundo;
 // sem internet, o Firestore guarda no aparelho e envia quando a conexão voltar.
 // Sem configuração, roda em modo demonstração (memória, dados de exemplo).
-import { FIREBASE, SDK } from './config.js';
-import { TERRITORIOS, facesDo, idFace } from './data.js';
+import { FIREBASE, SDK } from '../config.js';
+import { chaveNome, mesmoNome } from '../regras/nomes.js';
+import { mesDe } from '../regras/datas.js';
+import { dadosDemo } from './demo.js';
 
+export { chaveNome, mesDe }; // continuam saindo daqui (as receitas de teste usam S.chaveNome)
 
 const LS = 'territorio.sessao';
 export const demo = !FIREBASE;
@@ -12,11 +15,10 @@ export let sessao = null; // { nome, nivel: 'pregador' | 'responsavel' (chefe de
 // Cadastro feito pelo admin: grupos e pessoas. O grupo de quem entra sai daqui, pelo nome.
 export let cadastro = { grupos: [], pessoas: [], designacoes: {}, lados: {}, excluidas: {} };
 // pessoas: [{ nome, grupo }] · designacoes: { <território>: { grupo, desde } } · lados: { <face>: 'par' | 'impar' } (ajuste do admin)
-const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-export const grupoDe = (nome) => cadastro.pessoas.find((p) => norm(p.nome) === norm(nome))?.grupo || '';
-export const mesmoNome = (a, b) => norm(a) === norm(b);
+export const grupoDe = (nome) => cadastro.pessoas.find((p) => mesmoNome(p.nome, nome))?.grupo || '';
+export { mesmoNome };
 /** A pessoa está marcada no cadastro como chefe do grupo dela? */
-export const ehChefeNoCadastro = (nome) => cadastro.pessoas.some((p) => p.chefe && p.grupo && norm(p.nome) === norm(nome));
+export const ehChefeNoCadastro = (nome) => cadastro.pessoas.some((p) => p.chefe && p.grupo && mesmoNome(p.nome, nome));
 
 let fb = null; // módulos do Firebase
 let db = null, auth = null;
@@ -111,7 +113,7 @@ function ouvir() {
     const x = d.exists() ? d.data() : {};
     const des = {};
     for (const [t, v] of Object.entries(x.designacoes || {})) des[t] = { grupo: v.grupo, desde: paraData(v.desde) };
-    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, excluidas: x.excluidas || {}, chefesChaves: x.chefesChaves || [] };
+    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, excluidas: x.excluidas || {}, chefesChaves: x.chefesChaves || [], cores: x.cores || {} };
     avisar('cadastro');
   }, erroDeLeitura));
 }
@@ -125,6 +127,9 @@ export function salvarCadastro(novo, extra = null) {
     lados: { ...(novo.lados ?? cadastro.lados) },
     excluidas: { ...(novo.excluidas ?? cadastro.excluidas ?? {}) }, // faces sem casas que o responsável tirou do app
   };
+  // group colors (chosen in the Cadastro tab): only written when there is one, so saving still works under the old rules
+  const colors = { ...(novo.cores ?? cadastro.cores ?? {}) };
+  if (Object.keys(colors).length) cadastro.cores = colors;
   // chaves dos chefes de grupo: as regras do servidor usam para deixar o responsável que também é chefe ver os relatórios
   cadastro.chefesChaves = cadastro.pessoas.filter((p) => p.chefe && p.grupo).map((p) => chaveNome(p.nome));
   avisar('cadastro');
@@ -197,6 +202,33 @@ export async function registrosDesde(dias) {
   const q = fb.query(fb.collection(db, 'registros'), fb.where('em', '>=', fb.Timestamp.fromDate(desde)), fb.orderBy('em', 'desc'));
   const snap = await fb.getDocs(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data(), em: paraData(d.data().em) }));
+}
+
+/** Histórico dos territórios: todos os registros de designar e recolher (poucos; filtro de um campo só, sem índice composto). */
+export async function historicoDesignacoes() {
+  if (demo) return registros.filter((r) => r.acao === 'designado' || r.acao === 'revogado');
+  const snap = await fb.getDocs(fb.query(fb.collection(db, 'registros'), fb.where('acao', 'in', ['designado', 'revogado'])));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data(), em: paraData(d.data().em) }));
+}
+
+// ---------- problem reports ("Avisar problema" button): anyone logged in sends; only the admin master reads them
+const demoProblems = [];
+/** Sends a report. context = { rota, versao, tela, navegador }. Offline, Firestore keeps it and sends it when the connection is back. */
+export function reportProblem(texto, context) {
+  const base = { nome: sessao.nome, grupo: grupoDe(sessao.nome), nivel: sessao.nivel, texto, ...context, resolvido: false };
+  if (demo) { demoProblems.unshift({ id: String(Date.now()), ...base, em: new Date() }); return Promise.resolve(); }
+  return fb.addDoc(fb.collection(db, 'problemas'), { ...base, em: fb.serverTimestamp() });
+}
+/** Admin master: the latest 50 reports, newest first. */
+export async function listProblems() {
+  if (demo) return demoProblems.map((p) => ({ ...p }));
+  const snap = await fb.getDocs(fb.query(fb.collection(db, 'problemas'), fb.orderBy('em', 'desc'), fb.limit(50)));
+  return snap.docs.map((d) => { const x = d.data({ serverTimestamps: 'estimate' }); return { id: d.id, ...x, em: paraData(x.em) }; });
+}
+/** Admin master: marks a report as solved. */
+export function resolveProblem(id) {
+  if (demo) { const p = demoProblems.find((x) => x.id === id); if (p) p.resolvido = true; return Promise.resolve(); }
+  return fb.updateDoc(fb.doc(db, 'problemas', id), { resolvido: true });
 }
 
 // ---------- ações
@@ -287,14 +319,6 @@ export function mandarParaNoite(tId, ids) {
   gravar(m, { acao: 'noite', territorio: tId, faces: ids }, true);
 }
 
-/** (antigo) Chefe: abertas = para a noite; feitas = feitas hoje. */
-export function registrarSaida(territorioId, abertas, feitas) {
-  const t = agora(), m = {};
-  for (const id of abertas) m[id] = { status: 'aberta', abertaPor: sessao.nome, abertaGrupo: grupoDe(sessao.nome), abertaEm: t, ultima: faces.get(id)?.ultima ?? null };
-  for (const id of feitas) m[id] = { status: 'feita', ultima: t, feitaEm: t, feitaPor: sessao.nome };
-  return gravar(m, { acao: 'saida', territorio: territorioId, faces: abertas, feitas }, true);
-}
-
 /** Responsável: tira da lista sem dizer que foi feita (ex.: colocou por engano). */
 export function tirarDaLista(id) {
   return gravar({ [id]: { status: 'feita', ultima: faces.get(id)?.ultima ?? null } }, { acao: 'tirada', faces: [id] }, true);
@@ -309,13 +333,7 @@ export function colocarNaLista(id) {
 
 // ---------- relatório do mês
 // Um documento por pessoa por mês: relatorios/<AAAA-MM>_<chave do nome>. Mandar de novo substitui.
-// A chave é feita do nome igual às regras do servidor (minúsculas, sem acento, espaços viram "-"): mudou uma, mude a outra.
-export function chaveNome(n) {
-  return String(n || '').toLowerCase().trim()
-    .replace(/[áàâãä]/g, 'a').replace(/[éèêë]/g, 'e').replace(/[íìîï]/g, 'i').replace(/[óòôõö]/g, 'o').replace(/[úùûü]/g, 'u')
-    .replace(/ç/g, 'c').replace(/ñ/g, 'n').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
-}
-export const mesDe = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+// A chave do nome (chaveNome) está em regras/nomes.js.
 const idRelatorio = (mes, nome) => `${mes}_${chaveNome(nome)}`;
 const relatoriosDemo = new Map();
 const lerRelatorio = (x) => ({ ...x, enviadoEm: paraData(x.enviadoEm) });
@@ -356,32 +374,10 @@ export async function relatoriosDoMes(mes) {
   return s.docs.map((d) => lerRelatorio(d.data({ serverTimestamps: 'estimate' })));
 }
 
-// ---------- demonstração
+// ---------- demonstração (dados de exemplo em demo.js)
 function semearDemo() {
-  const dia = 864e5, h = Date.now();
-  const atras = (n) => new Date(h - n * dia);
-  cadastro = { grupos: ['Grupo 1', 'Grupo 2', 'Grupo 3'], pessoas: [{ nome: 'Ana', grupo: 'Grupo 1' }, { nome: 'Carlos', grupo: 'Grupo 2' }, { nome: 'Teste', grupo: 'Grupo 2' }, { nome: 'Rui', grupo: 'Grupo 1', chefe: true }], chefesChaves: ['rui'],
-    designacoes: { 1: { grupo: 'Grupo 2', desde: atras(40) }, 2: { grupo: 'Grupo 1', desde: atras(70) }, 4: { grupo: 'Grupo 1', desde: atras(12) } }, lados: {}, excluidas: {} };
-  const nomes = ['Ana', 'Carlos', 'Marta', 'João'];
-  let i = 0;
-  for (const t of TERRITORIOS) {
-    for (const f of facesDo(t)) {
-      i++;
-      const ult = i % 7 === 0 ? null : atras((i * 11) % 50);
-      const aberta = i % 5 === 1;
-      faces.set(f.id, lerFace({ t: f.t, q: f.q, f: f.f, status: aberta ? 'aberta' : 'feita', ultima: ult,
-        abertaPor: aberta ? nomes[i % 4] : undefined, abertaGrupo: aberta ? `Grupo ${(i % 4) + 1}` : undefined, abertaEm: aberta ? atras(i % 20) : undefined }));
-    }
-  }
-  const espalhados = [];
-  const ids = TERRITORIOS.flatMap((t) => facesDo(t).map((f) => f.id));
-  for (let s = 0; s < 8; s++) for (let k = 0; k < (s * 7 + 5) % 6 + 2; k++) {
-    const em = atras(s * 7 + (k % 6) + 0.3), quem = nomes[(s + k) % 4], g = `Grupo ${((s + k) % 3) + 1}`;
-    espalhados.push({ id: `p${s}-${k}`, nome: quem, grupo: g, acao: 'saida', territorio: String((s + k) % 18 + 1), faces: k % 3 ? [] : [ids[(s * 13 + k) % ids.length]], feitas: ids.slice((s * 17 + k * 5) % 200, (s * 17 + k * 5) % 200 + (k % 4) + 1), em });
-  }
-  registros = [
-    ...espalhados,
-    { id: 'r1', nome: 'Carlos', grupo: 'Grupo 2', acao: 'saida', territorio: '1', faces: [idFace('1', '1', 'A'), idFace('1', '2', 'C')], feitas: [idFace('1', '1', 'B')], em: atras(1) },
-    { id: 'r2', nome: 'Paula', grupo: '', acao: 'feita', faces: [idFace('2', '3', 'D')], em: atras(2) },
-  ];
+  const d = dadosDemo();
+  cadastro = d.cadastro;
+  for (const [id, f] of d.faces) faces.set(id, lerFace(f));
+  registros = d.registros;
 }
