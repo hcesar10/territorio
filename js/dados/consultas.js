@@ -1,5 +1,6 @@
 // Perguntas sobre o estado atual (sessão, cadastro e faces da store). Sem HTML: as telas perguntam aqui.
 import * as S from './store.js';
+import { chaveNome } from '../regras/nomes.js';
 import { facesDo, territorio } from './faces.js';
 import { faixa } from '../regras/situacao.js';
 
@@ -7,9 +8,30 @@ import { faixa } from '../regras/situacao.js';
 export const master = () => S.sessao?.nivel === 'master';
 export const admin = () => S.sessao?.nivel === 'admin' || master(); // responsável pelos territórios (e o master)
 export const resp = () => S.sessao?.nivel === 'responsavel' || admin();
-/** Relatórios dos outros: chefe de grupo, admin master, e o responsável que também é chefe no cadastro. */
-export const veRelatorios = () => master() || S.sessao?.nivel === 'responsavel' || (S.sessao?.nivel === 'admin' && S.ehChefeNoCadastro(S.sessao.nome));
-export const nomeNivel = () => (master() ? 'admin master' : admin() ? 'responsável pelos territórios' : resp() ? 'chefe de grupo' : '');
+
+// ---------- personal accesses (entered with a PIN: nivel 'pessoal'). Same tests as firestore.rules, which read
+// cadastro.acessosChaves / chefesChaves; the old level passwords keep working alongside.
+const personal = () => S.sessao?.nivel === 'pessoal';
+const myKey = () => chaveNome(S.sessao?.nome);
+const personalHas = (access) => personal() && (S.cadastro.acessosChaves?.[access] || []).includes(myKey());
+/** Chefe de grupo: by the level password, or by PIN with the chefe box ticked. */
+export const isChefe = () => resp() || (personal() && (S.cadastro.chefesChaves || []).includes(myKey()));
+export const canCadastro = () => admin() || personalHas('cadastro');
+/** Designar = the "responsável pelos territórios" job: designate, sides, delete faces, every territory. */
+export const canDesignar = () => admin() || personalHas('designar');
+export const seesPainel = () => admin() || personalHas('painel');
+/** Reports of every group (the chefe sees only his group's). */
+export const seesAllReports = () => master() || personalHas('relatorios');
+/** Relatórios dos outros: todos os relatórios, o chefe de grupo, e o responsável que também é chefe no cadastro. */
+export const veRelatorios = () => seesAllReports() || S.sessao?.nivel === 'responsavel' || ((S.sessao?.nivel === 'admin' || personal()) && S.ehChefeNoCadastro(S.sessao.nome));
+const ACCESS_NAMES = { designar: 'territórios', cadastro: 'cadastro', painel: 'painel', relatorios: 'relatórios' };
+export const nomeNivel = () => {
+  if (master()) return 'admin master';
+  if (admin()) return 'responsável pelos territórios';
+  if (resp()) return 'chefe de grupo';
+  if (!personal()) return '';
+  return [...(isChefe() ? ['chefe de grupo'] : []), ...S.ACESSOS.filter(personalHas).map((a) => ACCESS_NAMES[a])].join(' · ');
+};
 
 // ---------- designações: nenhum grupo pode ficar sem território
 export const designacao = (tId) => S.cadastro.designacoes?.[tId] || null;
@@ -19,12 +41,12 @@ export const meuGrupo = () => S.grupoDe(S.sessao?.nome);
 export const doMeuGrupo = (tId) => !!meuGrupo() && designacao(tId)?.grupo === meuGrupo();
 /** Marcar "feito" (uma face por vez): todo mundo, nos territórios do grupo dele (o admin, em todos). Faces na noite: qualquer um.
  *  Várias de uma vez ("Marcar as faces feitas hoje") e mandar para a noite: só chefe e admin. */
-export const podeMarcar = (tId) => admin() || doMeuGrupo(tId);
-export const podeRegistrar = (tId) => admin() || (resp() && doMeuGrupo(tId)); // ações de chefe
+export const podeMarcar = (tId) => canDesignar() || doMeuGrupo(tId);
+export const podeRegistrar = (tId) => canDesignar() || (isChefe() && doMeuGrupo(tId)); // ações de chefe
 
 // ---------- territórios que a pessoa enxerga: o responsável vê todos; os outros, só os do grupo
 // (e um território de outro grupo só quando tem face na noite: a aba Noite continua com todos). Limite da tela, não do servidor.
-export const veTodosTerritorios = () => admin();
+export const veTodosTerritorios = () => canDesignar();
 export const podeAbrir = (tId) => veTodosTerritorios() || doMeuGrupo(tId) || facesVivas(territorio(tId)).some((f) => aberta(f.id));
 
 // ---------- group colors (map, Cadastro). Default palette: the 4 colors checked for color blindness, then 2 more.

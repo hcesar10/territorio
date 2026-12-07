@@ -10,7 +10,7 @@ export { chaveNome, mesDe }; // continuam saindo daqui (as receitas de teste usa
 
 const LS = 'territorio.sessao';
 export const demo = !FIREBASE;
-export let sessao = null; // { nome, nivel: 'pregador' | 'responsavel' (chefe de grupo) | 'admin' (responsável pelos territórios) | 'master' }
+export let sessao = null; // { nome, nivel: 'pregador' | 'responsavel' (chefe de grupo) | 'admin' (responsável pelos territórios) | 'master' | 'pessoal' (entrou com PIN: acessos marcados no Cadastro) }
 
 // Cadastro feito pelo admin: grupos e pessoas. O grupo de quem entra sai daqui, pelo nome.
 export let cadastro = { grupos: [], pessoas: [], designacoes: {}, lados: {}, excluidas: {} };
@@ -19,6 +19,11 @@ export const grupoDe = (nome) => cadastro.pessoas.find((p) => mesmoNome(p.nome, 
 export { mesmoNome };
 /** A pessoa está marcada no cadastro como chefe do grupo dela? */
 export const ehChefeNoCadastro = (nome) => cadastro.pessoas.some((p) => p.chefe && p.grupo && mesmoNome(p.nome, nome));
+/** Accesses that can be ticked per person in the Cadastro tab (only the admin master ticks them; the chefe box is separate). */
+export const ACESSOS = ['cadastro', 'designar', 'painel', 'relatorios'];
+/** Writes whole territories (chefe actions) — same test as responsavel() in firestore.rules. */
+const writesWhole = () => ['responsavel', 'admin', 'master'].includes(sessao?.nivel)
+  || (sessao?.nivel === 'pessoal' && [...(cadastro.chefesChaves || []), ...(cadastro.acessosChaves?.designar || [])].includes(chaveNome(sessao.nome)));
 
 let fb = null; // módulos do Firebase
 let db = null, auth = null;
@@ -60,14 +65,14 @@ export async function entrar(nome, senha) {
   nome = nome.trim().replace(/\s+/g, ' ');
   const grupo = '';
   if (demo) {
-    const nivel = { 1234: 'pregador', '0000': 'responsavel', 9999: 'admin', 1010: 'master' }[senha];
+    const nivel = demoPins[chaveNome(nome)] === senha ? 'pessoal' : { 1234: 'pregador', '0000': 'responsavel', 9999: 'admin', 1010: 'master' }[senha];
     if (!nivel) throw Object.assign(new Error('senha'), { code: 'senha' });
     return guardar({ nome, nivel }).nivel;
   }
   if (!navigator.onLine) throw Object.assign(new Error('sem internet'), { code: 'sem-internet' });
   if (!auth.currentUser) await comPrazo(fb.signInAnonymously(auth));
   const ref = fb.doc(db, 'sessoes', auth.currentUser.uid);
-  for (const nivel of ['pregador', 'responsavel', 'admin', 'master']) {
+  for (const nivel of ['pessoal', 'pregador', 'responsavel', 'admin', 'master']) { // 'pessoal' first: a PIN never matches a level password (the rules make sure)
     try {
       await comPrazo(fb.setDoc(ref, { nome, grupo, nivel, senha, em: fb.serverTimestamp() }));
       const s = guardar({ nome, nivel });
@@ -113,7 +118,7 @@ function ouvir() {
     const x = d.exists() ? d.data() : {};
     const des = {};
     for (const [t, v] of Object.entries(x.designacoes || {})) des[t] = { grupo: v.grupo, desde: paraData(v.desde) };
-    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, excluidas: x.excluidas || {}, chefesChaves: x.chefesChaves || [], cores: x.cores || {} };
+    cadastro = { grupos: x.grupos || [], pessoas: x.pessoas || [], designacoes: des, lados: x.lados || {}, excluidas: x.excluidas || {}, chefesChaves: x.chefesChaves || [], acessosChaves: x.acessosChaves || {}, cores: x.cores || {} };
     avisar('cadastro');
   }, erroDeLeitura));
 }
@@ -122,7 +127,10 @@ function ouvir() {
 export function salvarCadastro(novo, extra = null) {
   cadastro = {
     grupos: [...novo.grupos],
-    pessoas: novo.pessoas.map((p) => ({ nome: p.nome, grupo: p.grupo || '', chefe: !!p.chefe })),
+    pessoas: novo.pessoas.map((p) => {
+      const acessos = Object.fromEntries(ACESSOS.filter((a) => p.acessos?.[a]).map((a) => [a, true]));
+      return { nome: p.nome, grupo: p.grupo || '', chefe: !!p.chefe, ...(Object.keys(acessos).length ? { acessos } : {}) };
+    }),
     designacoes: { ...(novo.designacoes ?? cadastro.designacoes) },
     lados: { ...(novo.lados ?? cadastro.lados) },
     excluidas: { ...(novo.excluidas ?? cadastro.excluidas ?? {}) }, // faces sem casas que o responsável tirou do app
@@ -132,6 +140,10 @@ export function salvarCadastro(novo, extra = null) {
   if (Object.keys(colors).length) cadastro.cores = colors;
   // chaves dos chefes de grupo: as regras do servidor usam para deixar o responsável que também é chefe ver os relatórios
   cadastro.chefesChaves = cadastro.pessoas.filter((p) => p.chefe && p.grupo).map((p) => chaveNome(p.nome));
+  // keys of whoever has each access (the server rules read these). Only non-empty lists are written, and the field only
+  // when there is one: so a save that does not touch any access leaves the field exactly as it was (the rules check that).
+  const accessKeys = Object.fromEntries(ACESSOS.map((a) => [a, cadastro.pessoas.filter((p) => p.acessos?.[a]).map((p) => chaveNome(p.nome))]).filter(([, l]) => l.length));
+  if (Object.keys(accessKeys).length) cadastro.acessosChaves = accessKeys;
   avisar('cadastro');
   if (demo) { if (extra) extra(null); return; }
   const lote = fb.writeBatch(db);
@@ -211,6 +223,20 @@ export async function historicoDesignacoes() {
   return snap.docs.map((d) => ({ id: d.id, ...d.data(), em: paraData(d.data().em) }));
 }
 
+// ---------- personal PINs (segredos/pins = { <name key>: '4821' }): only the admin master reads and writes them
+const demoPins = { rui: '4321', bia: '246810' };
+export async function getPins() {
+  if (demo) return { ...demoPins };
+  const d = await fb.getDoc(fb.doc(db, 'segredos', 'pins'));
+  return d.exists() ? d.data() : {};
+}
+/** Sets (pin = '1234') or removes (pin = null) the PIN of a person. */
+export function setPin(nome, pin) {
+  const k = chaveNome(nome);
+  if (demo) { if (pin) demoPins[k] = pin; else delete demoPins[k]; return Promise.resolve(); }
+  return fb.setDoc(fb.doc(db, 'segredos', 'pins'), { [k]: pin || fb.deleteField() }, { merge: true });
+}
+
 // ---------- problem reports ("Avisar problema" button): anyone logged in sends; only the admin master reads them
 const demoProblems = [];
 /** Sends a report. context = { rota, versao, tela, navegador }. Offline, Firestore keeps it and sends it when the connection is back. */
@@ -281,14 +307,14 @@ export function preguei(id, dia, corrigir = false) {
   const mesmoDia = dia.toDateString() === hoje.toDateString();
   const quando = mesmoDia ? hoje : new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), 12);
   // usuário comum só avança a data; o chefe pode corrigir para trás
-  if (atual?.ultima && quando <= atual.ultima && !(corrigir && sessao.nivel !== 'pregador')) return false;
+  if (atual?.ultima && quando <= atual.ultima && !(corrigir && writesWhole())) return false;
   const inicioDoDia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
   const continuaNaLista = atual?.status === 'aberta' && atual.abertaEm && inicioDoDia(quando) < inicioDoDia(atual.abertaEm);
   const cru = atual?.cru || { ultima: null, status: null, feitaPor: null };
   const d = { ultima: demo ? quando : fb.Timestamp.fromDate(quando), feitaEm: agora(), feitaPor: sessao.nome,
     antesUltima: cru.ultima, antesStatus: cru.status, antesPor: cru.feitaPor }; // para o chefe poder desfazer
   if (!continuaNaLista) d.status = 'feita';
-  gravar({ [id]: d }, { acao: 'feita', faces: [id], dia: d.ultima }, sessao.nivel !== 'pregador');
+  gravar({ [id]: d }, { acao: 'feita', faces: [id], dia: d.ultima }, writesWhole());
   return true;
 }
 
@@ -309,7 +335,7 @@ export function marcarFeitas(tId, ids) {
     const cru = faces.get(id)?.cru || { ultima: null, status: null, feitaPor: null };
     m[id] = { status: 'feita', ultima: t, feitaEm: t, feitaPor: sessao.nome, antesUltima: cru.ultima, antesStatus: cru.status, antesPor: cru.feitaPor };
   }
-  gravar(m, { acao: 'saida', territorio: tId, faces: [], feitas: ids }, sessao.nivel !== 'pregador');
+  gravar(m, { acao: 'saida', territorio: tId, faces: [], feitas: ids }, writesWhole());
 }
 
 /** Chefe de grupo: faces do sol mandadas para a noite. */

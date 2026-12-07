@@ -3,7 +3,7 @@
 // Nenhum grupo pode ficar sem território: o alerta vermelho fica no topo de todas as telas.
 import * as S from '../dados/store.js';
 import { TERRITORIOS, territorio } from '../dados/faces.js';
-import { designacao } from '../dados/consultas.js';
+import { designacao, canDesignar } from '../dados/consultas.js';
 import { historicoPorTerritorio } from '../regras/historico.js';
 import { $, esc, sobre } from '../ui/dom.js';
 import { ic } from '../ui/icones.js';
@@ -99,4 +99,4 @@ aoClicar('[data-recolher-todos]', () => recolherTodos());
 aoClicar('[data-designar-grupo]', (el) => escolherTerritorio(el.dataset.designarGrupo));
 aoClicar('[data-revogar]', (el) => confirmarRevogar(el.dataset.revogar));
 
-export const tela = { nome: 'designar', soAdmin: true, desenhar: telaDesignacoes };
+export const tela = { nome: 'designar', pode: canDesignar, desenhar: telaDesignacoes };

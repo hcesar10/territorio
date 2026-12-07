@@ -11,7 +11,7 @@ import { dataCurta, haQuanto, plural } from '../ui/formato.js';
 import { aoClicar, comTeclado } from '../ui/acoes.js';
 import { nav, render } from '../ui/nav.js';
 import { topo } from '../ui/topo.js';
-import { master } from '../dados/consultas.js';
+import { master, seesPainel } from '../dados/consultas.js';
 import { problemsBlock } from '../recursos/problema.js';
 
 let painel = null; // { regs, quando } — lido ao abrir a aba
@@ -110,4 +110,4 @@ aoClicar('[data-resolve]', (el) => {
 });
 comTeclado('[data-barra]');
 
-export const tela = { nome: 'painel', soAdmin: true, desenhar: telaPainel, aoEntrar: () => { painel = null; } };
+export const tela = { nome: 'painel', pode: seesPainel, desenhar: telaPainel, aoEntrar: () => { painel = null; } };

@@ -2,14 +2,14 @@
 // cada rua uma vez, num lugar livre (ou na margem, com uma linha-guia). Usado na tela do território e no "Ampliar mapa".
 import * as S from '../dados/store.js';
 import { facesDo, pontosDa, LADO_NOME, RUA } from '../dados/faces.js';
-import { admin, aberta, excluida, ladoDe } from '../dados/consultas.js';
+import { canDesignar, aberta, excluida, ladoDe } from '../dados/consultas.js';
 import { faixa } from '../regras/situacao.js';
 import { esc } from '../ui/dom.js';
 import { selecao, clsSel } from './selecao.js';
 
 /** SVG do território. fator: o "Ampliar mapa" desenha o mesmo mapa maior (as outras entradas são da própria função). */
 export function mapaSVG(t, fator = 1, escalaDada = 0, passada = 0) {
-  const fs = facesDo(t), vivas = fs.filter((f) => !excluida(f.id)), desenhadas = admin() && !selecao.faces ? fs : vivas;
+  const fs = facesDo(t), vivas = fs.filter((f) => !excluida(f.id)), desenhadas = canDesignar() && !selecao.faces ? fs : vivas;
   const todos = [...t.quadras.flatMap(pontosDa), ...(t.pracas || []).flat()];
   const rua = t.rua || RUA; // largura da rua neste mapa
   const xs = todos.map((p) => p[0]), ys = todos.map((p) => p[1]);

@@ -1,8 +1,9 @@
 // Aba Cadastro (responsável pelos territórios): grupos (com a cor de cada um), pessoas por aba de grupo e o check "chefe".
 // O grupo de quem entra no app vem daqui, pelo nome (sem acento/maiúscula).
 import * as S from '../dados/store.js';
-import { groupColor, GROUP_PALETTE } from '../dados/consultas.js';
-import { $, esc } from '../ui/dom.js';
+import { groupColor, GROUP_PALETTE, master, admin, canCadastro } from '../dados/consultas.js';
+import { chaveNome } from '../regras/nomes.js';
+import { $, esc, sobre } from '../ui/dom.js';
 import { ic } from '../ui/icones.js';
 import { plural } from '../ui/formato.js';
 import { avisar, folha, fechar } from '../ui/folha.js';
@@ -13,7 +14,12 @@ import { render } from '../ui/nav.js';
 // Pessoas by group, one tab per group. Inside a tab: first whoever has a box ticked (chefe now; the other accesses
 // later), then everyone else in alphabetical order.
 let activeGroup = null;
-const hasAccess = (p) => !!p.chefe;
+const personalAccesses = (p) => S.ACESSOS.filter((a) => p.acessos?.[a]);
+const hasAccess = (p) => !!p.chefe || personalAccesses(p).length > 0;
+const ACCESS_LABEL = { cadastro: 'cadastro', designar: 'designar', painel: 'painel', relatorios: 'todos os relatórios' };
+/** Who may remove a person or change their group: the master always; the old level-password admin, if the person has no
+ *  ticked access; whoever has the Cadastro access, if the person has no box ticked at all (accesses are the master's). */
+const canEditPerson = (p) => master() || (admin() ? !personalAccesses(p).length : !hasAccess(p));
 const byName = (a, b) => a.nome.localeCompare(b.nome, 'pt-BR');
 const COLOR_CHOICES = [...GROUP_PALETTE, '#0b8a8f', '#d84315', '#455a64', '#7cb342'];
 
@@ -30,10 +36,12 @@ function telaCadastro() {
     const n = g ? all.filter((p) => p.grupo === g).length : noGroup.length;
     return `<button class="chip${g === activeGroup ? ' sel' : ''}" role="tab" data-cad-tab="${esc(g)}" aria-selected="${g === activeGroup}">${g ? `<i class="ponto-cor" style="background:${groupColor(g)}"></i>` : ''}${g ? esc(g.replace(/^Grupo /, '')) : 'Sem grupo'} <span class="fraco">${n}</span></button>`;
   }).join('')}</div>` : '';
-  const row = (p) => `<li class="cad-pessoa"><span class="cad-nome">${esc(p.nome)}</span>
-        <button class="mini" data-tirar-pessoa="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button>
-        <div class="cad-ctrl"><label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-chefe="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
-        <button class="cad-grupo" data-escolher-grupo="${p.i}" aria-label="Grupo de ${esc(p.nome)}: ${esc(p.grupo || 'sem grupo')}. Trocar"><span>${esc(p.grupo || 'Sem grupo')}</span>${ic('avancar')}</button></div></li>`;
+  const badges = (p) => [...(p.chefe ? ['chefe'] : []), ...personalAccesses(p).map((a) => ACCESS_LABEL[a])].join(' · ');
+  const row = (p) => `<li class="cad-pessoa"><span class="cad-nome">${esc(p.nome)}${master() && badges(p) ? `<small class="fraco">${badges(p)}</small>` : ''}</span>
+        ${master() ? `<button class="mini azul" data-acessos="${p.i}" aria-label="Acessos de ${esc(p.nome)}">Acessos</button>` : ''}
+        ${canEditPerson(p) ? `<button class="mini" data-tirar-pessoa="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button>` : ''}
+        <div class="cad-ctrl"><label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-chefe="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo && (master() || admin()) ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
+        <button class="cad-grupo" ${canEditPerson(p) ? '' : 'disabled'} data-escolher-grupo="${p.i}" aria-label="Grupo de ${esc(p.nome)}: ${esc(p.grupo || 'sem grupo')}. Trocar"><span>${esc(p.grupo || 'Sem grupo')}</span>${ic('avancar')}</button></div></li>`;
   const firstPlain = ordered.findIndex((p) => !hasAccess(p));
   const list = ordered.length ? `<ul class="cad-lista">${ordered.map((p, k) => `${k === firstPlain && k > 0 ? '<li class="cad-divisa" aria-hidden="true"></li>' : ''}${row(p)}`).join('')}</ul>` : '<p class="fraco">Ninguém neste grupo ainda.</p>';
   return `<main class="tela">
@@ -57,6 +65,68 @@ function telaCadastro() {
     </section>
   </main>`;
 }
+// ---------- accesses and PIN of a person (admin master only)
+const LONG_PIN = ['cadastro', 'designar', 'relatorios']; // these need a 6-digit PIN; chefe and painel, 4 digits
+const pinLength = (acc) => (LONG_PIN.some((a) => acc[a]) ? 6 : 4);
+function newPin(length, taken) {
+  for (;;) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** length;
+    const pin = String(n).padStart(length, '0');
+    if (!taken.includes(pin) && !/^(\d)\1+$/.test(pin)) return pin; // never repeated, never 0000/111111
+  }
+}
+async function openAccesses(i) {
+  const p = S.cadastro.pessoas[i];
+  if (!p) return;
+  folha(`<h2>Acessos de ${esc(p.nome)}</h2><p class="fraco" data-acc-carregando>Carregando…</p><button class="botao claro" data-fechar>Fechar</button>`);
+  let pins;
+  try { pins = await S.getPins(); } catch (e) { console.warn('pins', e); pins = null; }
+  if (!sobre.querySelector('[data-acc-carregando]')) return; // closed while loading
+  if (!pins) return folha('<h2>Não deu para abrir os acessos</h2><p>Confira a internet e tente de novo.</p><button class="botao claro" data-fechar>Fechar</button>');
+  const key = chaveNome(p.nome), taken = Object.entries(pins).filter(([k]) => k !== key).map(([, v]) => v);
+  let pin = pins[key] || null;
+  const box = (name, label, help, checked, disabled = false) => `<label class="check-grande acesso"><input type="checkbox" name="${name}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span><b>${label}</b><small class="fraco">${help}</small></span></label>`;
+  folha(`<h2>Acessos de ${esc(p.nome)}</h2><p class="fraco pequeno">${esc(p.grupo || 'Sem grupo')}. Quem tem algum acesso entra com o nome e o PIN dele no campo Senha.</p>
+    <form class="form acessos" data-acessos-form novalidate>
+      ${box('chefe', 'Chefe de grupo', p.grupo ? 'marca as faces do dia, manda para a noite e vê os relatórios do grupo' : 'precisa estar num grupo', p.chefe, !p.grupo)}
+      ${box('cadastro', 'Cadastro', 'grupos e pessoas', p.acessos?.cadastro)}
+      ${box('designar', 'Designar', 'designa e recolhe territórios, vê todos os territórios, corrige lados', p.acessos?.designar)}
+      ${box('painel', 'Painel', 'o painel com a situação das faces', p.acessos?.painel)}
+      ${box('relatorios', 'Todos os relatórios', 'relatórios de todos os grupos', p.acessos?.relatorios)}
+      <div class="pin-linha"><span>PIN: <b data-pin>${pin || 'sem PIN'}</b></span>
+        <button type="button" class="mini azul" data-pin-gerar>${pin ? 'Gerar outro' : 'Gerar PIN'}</button>
+        <button type="button" class="mini" data-pin-tirar ${pin ? '' : 'hidden'}>Tirar PIN</button></div>
+      <button class="botao grande" type="submit">${ic('check')} Salvar</button>
+    </form>
+    <button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
+    const form = f.querySelector('[data-acessos-form]');
+    const read = () => Object.fromEntries(S.ACESSOS.map((a) => [a, form[a].checked]));
+    const show = () => { f.querySelector('[data-pin]').textContent = pin || 'sem PIN'; f.querySelector('[data-pin-tirar]').hidden = !pin; f.querySelector('[data-pin-gerar]').textContent = pin ? 'Gerar outro' : 'Gerar PIN'; };
+    f.querySelector('[data-pin-gerar]').addEventListener('click', () => { pin = newPin(pinLength(read()), taken); show(); });
+    f.querySelector('[data-pin-tirar]').addEventListener('click', () => { pin = null; show(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const acc = read(), chefe = !!p.grupo && form.chefe.checked;
+      const any = chefe || Object.values(acc).some(Boolean);
+      if (any && (!pin || pin.length < pinLength(acc))) pin = newPin(pinLength(acc), taken); // needs a PIN (or a longer one)
+      if (!any) pin = null; // no access left: the PIN is of no use
+      const changedPin = pin !== (pins[key] || null);
+      fechar();
+      const c = S.cadastro;
+      S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.map((x) => (mesmo(x, p) ? { ...x, chefe, acessos: acc } : x)) });
+      if (changedPin) {
+        try { await S.setPin(p.nome, pin); } catch (err) { console.warn('pin', err); avisar('Não deu para gravar o PIN. Tente de novo.', 'erro'); return; }
+      }
+      if (changedPin && pin) {
+        folha(`<h2>PIN de ${esc(p.nome)}</h2><p class="pin-grande">${pin}</p>
+          <p>Entregue para ${esc(p.nome)}. Para entrar: no <b>nome</b>, ${esc(p.nome)}; na <b>senha</b>, esse PIN.</p>
+          <p class="fraco pequeno">Você vê o PIN de novo em Acessos, se ${esc(p.nome)} esquecer.</p><button class="botao grande" data-fechar>Pronto</button>`);
+      } else avisar(changedPin ? `PIN de ${p.nome} retirado.` : 'Acessos salvos.', 'ok');
+    });
+  });
+}
+const mesmo = (a, b) => S.mesmoNome(a.nome, b.nome);
+
 /** Sheet with the color choices for a group (used on the full map). */
 function chooseColor(g) {
   const atual = groupColor(g);
@@ -132,10 +202,11 @@ aoAlterar('[data-chefe]', (ch) => {
   S.salvarCadastro({ grupos: c.grupos, pessoas: c.pessoas.map((p, j) => (j === i ? { ...p, chefe: ch.checked } : p)) });
     avisar(ch.checked ? `${c.pessoas[i].nome} agora é chefe do ${c.pessoas[i].grupo}.` : `${c.pessoas[i].nome} não é mais chefe.`, 'ok');
 });
+aoClicar('[data-acessos]', (el) => openAccesses(+el.dataset.acessos));
 aoClicar('[data-cad-tab]', (el) => { activeGroup = el.dataset.cadTab; render(); document.querySelector(`[data-cad-tab="${CSS.escape(activeGroup)}"]`)?.focus(); });
 aoClicar('[data-group-color]', (el) => chooseColor(el.dataset.groupColor));
 aoClicar('[data-tirar-grupo]', (el) => tirarGrupo(el.dataset.tirarGrupo));
 aoClicar('[data-tirar-pessoa]', (el) => tirarPessoa(+el.dataset.tirarPessoa));
 aoClicar('[data-escolher-grupo]', (el) => escolherGrupo(+el.dataset.escolherGrupo));
 
-export const tela = { nome: 'cadastro', soAdmin: true, desenhar: telaCadastro };
+export const tela = { nome: 'cadastro', pode: canCadastro, desenhar: telaCadastro };

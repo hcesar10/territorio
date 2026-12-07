@@ -1,6 +1,6 @@
 // Topo das telas: nome, grupo, papel, botão Sair e as faixas (grupo sem território, relatório, instalar, demo, sem internet).
 import * as S from '../dados/store.js';
-import { admin, resp, meuGrupo, gruposSem, nomeNivel } from '../dados/consultas.js';
+import { canDesignar, isChefe, meuGrupo, gruposSem, nomeNivel } from '../dados/consultas.js';
 import { esc } from './dom.js';
 import { ic } from './icones.js';
 import { nav } from './nav.js';
@@ -11,13 +11,13 @@ import { reportButton } from '../recursos/problema.js';
 /** Faixa vermelha: grupo sem território (o responsável vê sempre; o chefe, se for o grupo dele). */
 export function alertaGrupos() {
   const sem = gruposSem();
-  if (admin() && sem.length) {
+  if (canDesignar() && sem.length) {
     return `<div class="alerta-forte" role="alert">${ic('alerta', 'ic grande')}<div><b>${sem.length === 1 ? `${esc(sem[0])} está sem território!` : `${sem.length} grupos sem território!`}</b>
       <span>${sem.length > 1 ? `${sem.map(esc).join(', ')}. ` : ''}Nenhum grupo pode pregar sem território designado.</span>
       ${nav.rota !== 'designar' ? '<button class="botao" data-ir="designar">Designar agora</button>' : ''}
       ${'Notification' in window && Notification.permission === 'default' ? '<button class="botao claro" data-ativar-avisos>Avisar também no celular</button>' : ''}</div></div>`;
   }
-  if (!admin() && resp() && meuGrupo() && sem.includes(meuGrupo())) {
+  if (!canDesignar() && isChefe() && meuGrupo() && sem.includes(meuGrupo())) {
     return `<div class="alerta-forte" role="alert">${ic('alerta', 'ic grande')}<div><b>O ${esc(meuGrupo())} está sem território.</b><span>Avise o servo de territórios: o grupo não pode pregar sem território designado.</span></div></div>`;
   }
   return '';

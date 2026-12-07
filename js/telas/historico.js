@@ -1,7 +1,7 @@
 // Histórico (#historico, só o responsável; sem aba): os últimos 40 registros. Lido ao abrir.
 import * as S from '../dados/store.js';
 import { territorio, face, LADO_NOME } from '../dados/faces.js';
-import { ladoDe } from '../dados/consultas.js';
+import { ladoDe, canDesignar } from '../dados/consultas.js';
 import { dias } from '../regras/datas.js';
 import { esc } from '../ui/dom.js';
 import { dataCurta, haQuanto, plural } from '../ui/formato.js';
@@ -36,4 +36,4 @@ function telaHistorico() {
 
 aoClicar('[data-recarregar]', () => { historico = null; render(); });
 
-export const tela = { nome: 'historico', soAdmin: true, desenhar: telaHistorico, aoEntrar: () => { historico = null; } };
+export const tela = { nome: 'historico', pode: canDesignar, desenhar: telaHistorico, aoEntrar: () => { historico = null; } };

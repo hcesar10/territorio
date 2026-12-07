@@ -1,8 +1,8 @@
 // Roteador: a rota fica no endereço (#lista, #mapa/02, #relatorio...). Cada tela é um módulo em telas/ com
-//   { nome, desenhar(arg) → HTML, soAdmin?, aoEntrar?(), aoTrocarDeRota?(), depoisDeDesenhar?(), escondeAbas?() }.
+//   { nome, desenhar(arg) → HTML, pode?() (who may open it), aoEntrar?(), aoTrocarDeRota?(), depoisDeDesenhar?(), escondeAbas?() }.
 // Tela nova: crie o módulo, ponha em TELAS e, se tiver aba, em montarAbas.
 import * as S from '../dados/store.js';
-import { admin } from '../dados/consultas.js';
+import { canCadastro, canDesignar, seesPainel } from '../dados/consultas.js';
 import { app, abas } from './dom.js';
 import { ic } from './icones.js';
 import { aoClicar } from './acoes.js';
@@ -21,15 +21,17 @@ import * as painel from '../telas/painel.js';
 import * as historico from '../telas/historico.js';
 
 const TELAS = Object.fromEntries([noite, territorios, territorio, relatorio, designar, cadastro, painel, historico].map((m) => [m.tela.nome, m.tela]));
-/** A tela da rota; rota desconhecida ou tela de responsável para quem não é: a Noite. */
+/** A tela da rota; rota desconhecida ou tela que a pessoa não pode abrir: a Noite. */
 const telaDe = (nome) => {
   const t = Object.hasOwn(TELAS, nome) ? TELAS[nome] : null;
-  return t && (!t.soAdmin || admin()) ? t : TELAS.lista;
+  return t && (!t.pode || t.pode()) ? t : TELAS.lista;
 };
 
 function montarAbas() {
   const lista = [['lista', 'lua', 'Noite'], ['territorios', 'mapa', 'Territórios'], ['relatorio', 'relatorio', 'Relatório']];
-  if (admin()) lista.push(['designar', 'bandeira', 'Designar'], ['cadastro', 'pessoas', 'Cadastro'], ['painel', 'grafico', 'Painel']);
+  if (canDesignar()) lista.push(['designar', 'bandeira', 'Designar']);
+  if (canCadastro()) lista.push(['cadastro', 'pessoas', 'Cadastro']);
+  if (seesPainel()) lista.push(['painel', 'grafico', 'Painel']);
   const html = lista.map(([r, i, n]) => `<button data-ir="${r}">${ic(i)}<span>${n}</span></button>`).join('');
   if (abas.dataset.html !== html) { abas.innerHTML = html; abas.dataset.html = html; }
 }

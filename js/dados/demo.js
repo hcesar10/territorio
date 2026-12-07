@@ -1,12 +1,14 @@
 // Dados de exemplo do modo demonstração (config.js com FIREBASE = null). Nada daqui vai para o banco.
-// Usuários do demo: "Ana" (Grupo 1, territórios 02 e 04), "Carlos" e "Teste" (Grupo 2), "Rui" (chefe do Grupo 1).
+// Usuários do demo: "Ana" (Grupo 1, territórios 02 e 04), "Carlos" e "Teste" (Grupo 2), "Rui" (chefe do Grupo 1, PIN 4321),
+// "Bia" (Grupo 2, acessos Cadastro e Painel, PIN 246810). Os PINs do demo ficam em store.js (demoPins).
 import { TERRITORIOS, facesDo, idFace } from './faces.js';
 
 /** Cadastro, faces (dados crus, a store converte) e registros espalhados por 8 semanas (para o Painel). */
 export function dadosDemo() {
   const dia = 864e5, h = Date.now();
   const atras = (n) => new Date(h - n * dia);
-  const cadastro = { grupos: ['Grupo 1', 'Grupo 2', 'Grupo 3'], pessoas: [{ nome: 'Ana', grupo: 'Grupo 1' }, { nome: 'Carlos', grupo: 'Grupo 2' }, { nome: 'Teste', grupo: 'Grupo 2' }, { nome: 'Rui', grupo: 'Grupo 1', chefe: true }], chefesChaves: ['rui'],
+  const cadastro = { grupos: ['Grupo 1', 'Grupo 2', 'Grupo 3'], pessoas: [{ nome: 'Ana', grupo: 'Grupo 1' }, { nome: 'Carlos', grupo: 'Grupo 2' }, { nome: 'Teste', grupo: 'Grupo 2' }, { nome: 'Rui', grupo: 'Grupo 1', chefe: true }, { nome: 'Bia', grupo: 'Grupo 2', acessos: { cadastro: true, painel: true } }], chefesChaves: ['rui'],
+    acessosChaves: { cadastro: ['bia'], painel: ['bia'] },
     designacoes: { 1: { grupo: 'Grupo 2', desde: atras(40) }, 2: { grupo: 'Grupo 1', desde: atras(70) }, 4: { grupo: 'Grupo 1', desde: atras(12) } }, lados: {}, excluidas: {} };
   const nomes = ['Ana', 'Carlos', 'Marta', 'João'];
   const faces = [];

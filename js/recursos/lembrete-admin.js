@@ -1,7 +1,7 @@
 // Lembrete forte para o responsável pelos territórios: nenhum grupo pode ficar sem território.
 // Ao abrir o app, ao entrar, ao voltar para o app e a cada meia hora (no máximo a cada 3 h), com notificação no celular.
 import * as S from '../dados/store.js';
-import { admin, gruposSem } from '../dados/consultas.js';
+import { canDesignar, gruposSem } from '../dados/consultas.js';
 import { $, esc, folhaAberta } from '../ui/dom.js';
 import { ic } from '../ui/icones.js';
 import { avisar, folha, fechar } from '../ui/folha.js';
@@ -16,7 +16,7 @@ export function lembrarDeNovoAoEntrar() { lembrarAoAbrir = true; }
 export function naoLembrarAoAbrir() { lembrarAoAbrir = false; }
 
 export async function lembrarAdmin(forcar = false) {
-  if (!S.sessao || !admin()) return;
+  if (!S.sessao || !canDesignar()) return;
   const sem = gruposSem();
   if (!sem.length) return;
   if (lembrarAoAbrir) { lembrarAoAbrir = false; forcar = true; }

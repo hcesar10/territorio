@@ -1,7 +1,7 @@
 // Aba Relatório: cada um manda o seu (do dia 25 ao dia 5, referente ao mês da janela); chefe de grupo,
 // admin master e o responsável marcado como chefe também leem os do grupo ("Do meu grupo" / "Dos grupos").
 import * as S from '../dados/store.js';
-import { master, meuGrupo, veRelatorios, hoje } from '../dados/consultas.js';
+import { seesAllReports, meuGrupo, veRelatorios, hoje } from '../dados/consultas.js';
 import { janelaRelatorio, mesesDoRelatorio, ABRE, FECHA } from '../regras/relatorio.js';
 import { $, app, esc } from '../ui/dom.js';
 import { ic } from '../ui/icones.js';
@@ -48,7 +48,7 @@ function telaRelatorio() {
   if (!relMes || !meses.includes(relMes)) relMes = meses[0];
   const seg = (lista, atual, attr) => `<div class="seg" role="group">${lista.map(([v, n]) => `<button type="button" ${attr}="${v}" aria-pressed="${v === atual}">${n}</button>`).join('')}</div>`;
   const topoRel = `${topo('Relatório')}
-    ${chefe ? seg([['meu', 'Meu relatório'], ['grupo', master() ? 'Dos grupos' : 'Do meu grupo']], relVisao, 'data-rel-visao') : ''}
+    ${chefe ? seg([['meu', 'Meu relatório'], ['grupo', seesAllReports() ? 'Dos grupos' : 'Do meu grupo']], relVisao, 'data-rel-visao') : ''}
     ${meses.length > 1 ? seg(meses.map((m) => [m, Mes(m)]), relMes, 'data-rel-mes') : ''}`;
   if (chefe && relVisao === 'grupo') return `<main class="tela">${topoRel}${blocoDoGrupo()}</main>`;
   if (!relEstado || relEstado.mes !== relMes) carregarMeuRelatorio();
@@ -120,7 +120,7 @@ function telaRelatorio() {
 function blocoDoGrupo() {
   const grupos = S.cadastro.grupos;
   let g = meuGrupo(), escolha = '';
-  if (master()) {
+  if (seesAllReports()) {
     const opcoes = [...grupos, SEM_GRUPO];
     if (!opcoes.includes(relGrupoEscolhido)) relGrupoEscolhido = opcoes[0];
     g = relGrupoEscolhido;

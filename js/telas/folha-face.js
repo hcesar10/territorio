@@ -2,7 +2,7 @@
 // e as ações de chefe (desfazer, noite) e do responsável (corrigir lado, excluir/restaurar face sem casas).
 import * as S from '../dados/store.js';
 import { territorio, face, LADO_NOME } from '../dados/faces.js';
-import { admin, designacao, excluida, ladoDe, podeMarcar, podeRegistrar } from '../dados/consultas.js';
+import { canDesignar, designacao, excluida, ladoDe, podeMarcar, podeRegistrar } from '../dados/consultas.js';
 import { chaveDia, deChaveDia } from '../regras/datas.js';
 import { faixa } from '../regras/situacao.js';
 import { $, esc } from '../ui/dom.js';
@@ -26,7 +26,7 @@ export function folhaFace(id) {
   const extras = [], chefe = podeRegistrar(f.t);
   if (chefe && d && 'antesUltima' in d && d.feitaPor) extras.push(`<button class="botao claro perigo-txt" data-acao="desfazer">Desfazer o registro de ${esc(d.feitaPor)} (${dataCurta(d.ultima)})</button>`);
   if (chefe) extras.push(naLista ? '<button class="botao claro" data-acao="tirar">Tirar da noite (sem marcar feita)</button>' : `<button class="botao claro azul-txt" data-acao="colocar">${ic('lua')} Mandar para a noite (face do sol)</button>`);
-  if (admin()) extras.push(`${S.cadastro.lados?.[id] ? '' : '<p class="fraco pequeno">O lado ímpar/par desta face ainda é provisório (não vem no cartão). Confira na rua e corrija se precisar.</p>'}<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button><button class="botao claro perigo-txt" data-acao="excluir">Excluir face (não tem casas)</button>`);
+  if (canDesignar()) extras.push(`${S.cadastro.lados?.[id] ? '' : '<p class="fraco pequeno">O lado ímpar/par desta face ainda é provisório (não vem no cartão). Confira na rua e corrija se precisar.</p>'}<button class="botao claro" data-acao="lado">Corrigir: esta face é do lado ${ladoDe(f) === 'impar' ? 'par' : 'ímpar'}</button><button class="botao claro perigo-txt" data-acao="excluir">Excluir face (não tem casas)</button>`);
   folha(`<div class="folha-topo">${selo(f, naLista ? 'aberta' : faixa(d), 'grande')}<div><h2>${nomeFace(f)}</h2>${f.entre.length ? `<div>${entreTxt(f)}</div>` : ''}<span class="fraco">${esc(t.nome)} · ${esc(t.bairro)}</span></div></div>
     <dl class="dados">
       <dt>Última vez pregada</dt><dd>${d?.ultima ? `${quando(d.ultima)}${d.feitaPor ? ` · ${esc(d.feitaPor)}` : ''}` : 'Sem registro'}</dd>
