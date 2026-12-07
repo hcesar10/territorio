@@ -1,5 +1,5 @@
-// Configuração do app web no Firebase (projeto territorios-51527). Não é segredo: quem protege os dados
-// são as regras do Firestore (../firestore.rules). Com FIREBASE = null o app abre em modo demonstração.
+// Firebase web app config (project territorios-51527). Not a secret: the data is protected by
+// the Firestore rules (../firestore.rules). With FIREBASE = null the app opens in demo mode.
 export const FIREBASE = {
   apiKey: 'AIzaSyDyb04Q7VtQf5TW9wzMh7FSecF8pT05PgQ',
   authDomain: 'territorios-51527.firebaseapp.com',

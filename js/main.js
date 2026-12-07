@@ -1,52 +1,52 @@
-// Território — entrada do app (index.html carrega só este arquivo). Liga as peças e dá a partida.
-// Onde está cada coisa:
-//   dados/    store (Firebase ou demonstração), territórios do PDF (gerado), consultas sobre o estado atual
-//   regras/   regras puras, sem tela e sem banco (testadas em ../../testes)
-//   ui/       peças de interface: roteador, folha de baixo, cliques, topo, ícones, textos
-//   telas/    uma tela (ou parte grande de tela) por arquivo
-//   recursos/ o que não é tela: instalar, versão nova, lembretes
-import * as S from './dados/store.js';
-import { app, folhaAberta } from './ui/dom.js';
-import { avisar, folha, fechar } from './ui/folha.js';
-import { aoClicar } from './ui/acoes.js';
-import { nav, ir, render } from './ui/nav.js';
-import './ui/roteador.js';
-import { telaEntrar } from './telas/entrar.js';
-import { zerarRelatorio, mesEscolhido, usarMes } from './telas/relatorio.js';
-import './telas/mapa-completo.js';
-import { lembrarAdmin, naoLembrarAoAbrir } from './recursos/lembrete-admin.js';
-import { conferirRelatorio } from './recursos/lembrete-relatorio.js';
-import { vigiarVersao, lerRascunho, descartarRascunho } from './recursos/versao.js';
+// Território — app entry (index.html loads only this file). Wires the pieces and starts the app.
+// Where everything is:
+//   data/     store (Firebase or demo), territories from the PDF (generated), questions about the current state
+//   rules/    pure rules, no screen and no database (tested in ../../tests)
+//   ui/       interface pieces: router, bottom sheet, clicks, header, icons, texts
+//   screens/  one screen (or a big part of a screen) per file
+//   features/ what is not a screen: install, new version, reminders, problem reports
+import * as S from './data/store.js';
+import { app, sheetOpen } from './ui/dom.js';
+import { toast, openSheet, closeSheet } from './ui/sheet.js';
+import { onClick } from './ui/actions.js';
+import { nav, go, render } from './ui/nav.js';
+import './ui/router.js';
+import { showLogin } from './screens/login.js';
+import { resetReport, chosenMonth, useMonth } from './screens/report.js';
+import './screens/full-map.js';
+import { remindAdmin, skipRemindOnOpen } from './features/admin-reminder.js';
+import { checkReport } from './features/report-reminder.js';
+import { watchVersion, readDraft, discardDraft } from './features/version.js';
 
-/** Volta para a entrada sem deixar nada de quem saiu (relatório, lembrete, rota). */
-function voltarParaEntrar() { zerarRelatorio(); nav.rota = ''; telaEntrar(); }
+/** Back to the login screen leaving nothing of whoever left (report, reminder, route). */
+function backToLogin() { resetReport(); nav.route = ''; showLogin(); }
 
-aoClicar('[data-sair]', () => {
-  folha(`<h2>Sair do app?</h2><p class="fraco">Para entrar de novo vai precisar do nome e da senha.</p>
-      <button class="botao grande perigo" data-confirma>Sair</button><button class="botao claro" data-fechar>Cancelar</button>`, (f) => {
-    f.querySelector('[data-confirma]').addEventListener('click', async () => { fechar(); await S.sair(); voltarParaEntrar(); });
+onClick('[data-logout]', () => {
+  openSheet(`<h2>Sair do app?</h2><p class="muted">Para entrar de novo vai precisar do nome e da senha.</p>
+      <button class="btn big danger" data-confirm>Sair</button><button class="btn light" data-close>Cancelar</button>`, (f) => {
+    f.querySelector('[data-confirm]').addEventListener('click', async () => { closeSheet(); await S.logout(); backToLogin(); });
   });
 });
 
-// dado novo do banco (ou da demonstração): redesenha, a não ser que haja uma folha aberta por cima
-S.aoMudar((o) => {
-  if (o === 'saiu') { avisar('Sua sessão acabou. Entre de novo.'); return voltarParaEntrar(); }
-  if (o === 'recusado') { avisar('O servidor recusou uma marcação. Entre de novo e tente outra vez.', 'erro'); return; }
-  if (S.sessao && !folhaAberta()) render();
-  if (o === 'cadastro') lembrarAdmin();
+// new data from the database (or the demo): redraw, unless a sheet is open on top
+S.onDataChange((o) => {
+  if (o === 'saiu') { toast('Sua sessão acabou. Entre de novo.'); return backToLogin(); }
+  if (o === 'recusado') { toast('O servidor recusou uma marcação. Entre de novo e tente outra vez.', 'error'); return; }
+  if (S.session && !sheetOpen()) render();
+  if (o === 'cadastro') remindAdmin();
 });
-addEventListener('online', () => S.sessao && render());
-addEventListener('offline', () => S.sessao && render());
+addEventListener('online', () => S.session && render());
+addEventListener('offline', () => S.session && render());
 
-// ---------- partida
+// ---------- start
 (async () => {
-  try { await S.iniciar(); } catch (e) { console.error(e); app.innerHTML = '<main class="tela"><div class="vazio"><b>Não deu para abrir.</b><span class="fraco">Confira a internet e abra de novo.</span></div></main>'; return; }
-  nav.rota = location.hash.slice(1) || 'lista';
-  const rascunho = lerRascunho();
-  if (rascunho?.relMes) usarMes(rascunho.relMes); // volta no mês que estava escolhido no Relatório
-  const veioDeAtualizar = !!rascunho?.manual; // só o toque em Atualizar: a atualização sozinha ao abrir mantém o aviso "ao abrir" do admin
-  if (veioDeAtualizar) naoLembrarAoAbrir();
-  if (S.sessao) { ir(nav.rota, true); if (!veioDeAtualizar) lembrarAdmin(); conferirRelatorio(); } else { telaEntrar('', rascunho?.entrarNome ? { nome: rascunho.entrarNome } : null); descartarRascunho(); }
+  try { await S.start(); } catch (e) { console.error(e); app.innerHTML = '<main class="screen"><div class="empty"><b>Não deu para abrir.</b><span class="muted">Confira a internet e abra de novo.</span></div></main>'; return; }
+  nav.route = location.hash.slice(1) || 'lista';
+  const draft = readDraft();
+  if (draft?.relMes) useMonth(draft.relMes); // back to the month that was chosen in the Relatório tab
+  const cameFromUpdate = !!draft?.manual; // only a tap on Atualizar: the automatic update on opening keeps the territory servant's "on opening" alert
+  if (cameFromUpdate) skipRemindOnOpen();
+  if (S.session) { go(nav.route, true); if (!cameFromUpdate) remindAdmin(); checkReport(); } else { showLogin('', draft?.entrarNome ? { nome: draft.entrarNome } : null); discardDraft(); }
 })();
 
-vigiarVersao(() => ({ relMes: mesEscolhido() })).catch((e) => console.warn('service worker', e));
+watchVersion(() => ({ relMes: chosenMonth() })).catch((e) => console.warn('service worker', e));

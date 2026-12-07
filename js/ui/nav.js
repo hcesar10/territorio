@@ -1,10 +1,10 @@
-// Rota atual e as duas ações de navegação. As telas chamam render()/ir() daqui; quem faz o trabalho
-// é o roteador (ui/roteador.js), que se liga no início. Assim nenhuma tela depende do roteador (sem ciclo).
-export const nav = { rota: '' }; // 'lista', 'territorios', 'mapa/02', 'relatorio'...
+// Current route and the two navigation actions. The screens call render()/go() from here; the work is done
+// by the router (ui/router.js), which connects at start. So no screen depends on the router (no import cycle).
+export const nav = { route: '' }; // 'lista', 'territorios', 'mapa/02', 'relatorio'... (route names stay in Portuguese: they are in links and notifications)
 
-let roteador = null;
-export function ligarRoteador(r) { roteador = r; }
-/** Redesenha a tela atual (dado novo, internet caiu/voltou, mudou algo na tela). */
-export const render = () => roteador.render();
-/** Vai para outra tela. trocarHistorico = substitui a entrada do histórico em vez de criar outra. */
-export const ir = (r, trocarHistorico) => roteador.ir(r, trocarHistorico);
+let routerImpl = null;
+export function connectRouter(r) { routerImpl = r; }
+/** Redraws the current screen (new data, internet dropped/came back, something changed on the screen). */
+export const render = () => routerImpl.render();
+/** Goes to another screen. replaceHistory = replaces the history entry instead of adding one. */
+export const go = (r, replaceHistory) => routerImpl.ir(r, replaceHistory);
