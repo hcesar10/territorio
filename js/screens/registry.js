@@ -1,4 +1,4 @@
-// "Cadastro" tab (territory servant): groups (with each one's color), people in a tab per group and the "chefe" box.
+// "Cadastro" tab (territory servant): groups (with each one's color), people in a tab per group (chefe and the other accesses: the master's Acessos sheet).
 // The group of whoever logs in comes from here, by name (ignoring accents/case).
 import * as S from '../data/store.js';
 import { groupColor, GROUP_PALETTE, isMaster, isAdminLevel, canEditRegistry } from '../data/queries.js';
@@ -7,7 +7,7 @@ import { $, esc, sheetEl } from '../ui/dom.js';
 import { ic } from '../ui/icons.js';
 import { plural } from '../ui/format.js';
 import { toast, openSheet, closeSheet } from '../ui/sheet.js';
-import { onClick, onSubmit, onChange } from '../ui/actions.js';
+import { onClick, onSubmit } from '../ui/actions.js';
 import { pageHeader } from '../ui/header.js';
 import { render } from '../ui/nav.js';
 
@@ -37,10 +37,10 @@ function renderRegistry() {
     return `<button class="chip${g === activeGroup ? ' sel' : ''}" role="tab" data-reg-tab="${esc(g)}" aria-selected="${g === activeGroup}">${g ? `<i class="color-dot" style="background:${groupColor(g)}"></i>` : ''}${g ? esc(g.replace(/^Grupo /, '')) : 'Sem grupo'} <span class="muted">${n}</span></button>`;
   }).join('')}</div>` : '';
   const badges = (p) => [...(p.chefe ? ['chefe'] : []), ...personalAccesses(p).map((a) => ACCESS_LABEL[a])].join(' · ');
-  const row = (p) => `<li class="reg-person"><span class="reg-name">${esc(p.nome)}${isMaster() && badges(p) ? `<small class="muted">${badges(p)}</small>` : ''}</span>
+  const row = (p) => `<li class="reg-person"><span class="reg-name">${esc(p.nome)}${badges(p) ? `<small class="muted">${badges(p)}</small>` : ''}</span>
         ${isMaster() ? `<button class="mini blue" data-accesses="${p.i}" aria-label="Acessos de ${esc(p.nome)}">Acessos</button>` : ''}
         ${canEditPerson(p) ? `<button class="mini" data-remove-person="${p.i}" aria-label="Remover ${esc(p.nome)}">Remover</button>` : ''}
-        <div class="reg-ctrl"><label class="mini-check" title="Chefe do grupo"><input type="checkbox" data-leader="${p.i}" ${p.chefe ? 'checked' : ''} ${p.grupo && (isMaster() || isAdminLevel()) ? '' : 'disabled'} aria-label="${esc(p.nome)} é chefe do grupo"><span>chefe</span></label>
+        <div class="reg-ctrl">
         <button class="reg-group" ${canEditPerson(p) ? '' : 'disabled'} data-pick-group="${p.i}" aria-label="Grupo de ${esc(p.nome)}: ${esc(p.grupo || 'sem grupo')}. Trocar"><span>${esc(p.grupo || 'Sem grupo')}</span>${ic('forward')}</button></div></li>`;
   const firstPlain = ordered.findIndex((p) => !hasAccess(p));
   const list = ordered.length ? `<ul class="reg-list">${ordered.map((p, k) => `${k === firstPlain && k > 0 ? '<li class="reg-divider" aria-hidden="true"></li>' : ''}${row(p)}`).join('')}</ul>` : '<p class="muted">Ninguém neste grupo ainda.</p>';
@@ -54,7 +54,7 @@ function renderRegistry() {
     </section>
     <section class="card panel">
       <h2>Pessoas</h2>
-      <p class="muted small">Quando a pessoa entra no app com o mesmo nome, o grupo dela aparece sozinho. Marque <b>chefe</b> em quem é chefe do grupo: um responsável pelos territórios marcado como chefe também vê os relatórios do grupo.</p>
+      <p class="muted small">Quando a pessoa entra no app com o mesmo nome, o grupo dela aparece sozinho. Chefe de grupo e os outros acessos ficam em <b>Acessos</b>, que só o admin master abre; embaixo do nome aparece o que cada pessoa tem.</p>
       <form class="form-reg" data-form="pessoa" data-key="pessoa-${esc(activeGroup || '')}">
         <input name="nome" placeholder="Nome da pessoa" maxlength="40" autocapitalize="words">
         <select name="grupo" aria-label="Grupo">${groupOptions(activeGroup || '')}</select>
@@ -196,11 +196,6 @@ onSubmit('[data-form="grupo"], [data-form="pessoa"]', (f) => {
     S.saveRegistry({ grupos: c.grupos, pessoas: [...c.pessoas, { nome: name, grupo: group }] });
     toast(`${name} cadastrado.`, 'ok');
   }
-});
-onChange('[data-leader]', (ch) => {
-  const c = S.registry, i = +ch.dataset.leader;
-  S.saveRegistry({ grupos: c.grupos, pessoas: c.pessoas.map((p, j) => (j === i ? { ...p, chefe: ch.checked } : p)) });
-    toast(ch.checked ? `${c.pessoas[i].nome} agora é chefe do ${c.pessoas[i].grupo}.` : `${c.pessoas[i].nome} não é mais chefe.`, 'ok');
 });
 onClick('[data-accesses]', (el) => openAccesses(+el.dataset.accesses));
 onClick('[data-reg-tab]', (el) => { activeGroup = el.dataset.regTab; render(); document.querySelector(`[data-reg-tab="${CSS.escape(activeGroup)}"]`)?.focus(); });

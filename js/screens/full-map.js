@@ -11,6 +11,7 @@ import { go } from '../ui/nav.js';
 import { zoomOpen } from './zoom.js';
 
 let leafletPromise = null, realMap = null;
+let locating = null; // { watchId, dot, ring, centered } while "Marcar onde você está" is on
 function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (leafletPromise) return leafletPromise;
@@ -35,7 +36,9 @@ async function openFullMap() {
   el.innerHTML = `<div class="zoom-top"><b>Mapa dos territórios</b><button class="btn" data-full-map-close>Fechar</button></div>
     <div class="banner-offline fm-off" ${navigator.onLine ? 'hidden' : ''}>${ic('cloud-off')}<span>Sem internet: as ruas do mapa não aparecem agora. Os territórios aparecem assim mesmo.</span></div>
     <div class="fm-map"><p class="muted center fm-loading">Abrindo o mapa…</p></div>
-    <div class="fm-footer"><span>Toque num território para abrir.</span>${seesAll ? legendGroups() : ''}</div>`;
+    <div class="fm-footer"><button class="btn light fm-locate" data-locate>${ic('locate')} Marcar onde você está</button>
+      <p class="fm-locate-msg" data-locate-msg aria-live="polite" hidden></p>
+      <span>Toque num território para abrir.</span>${seesAll ? legendGroups() : ''}</div>`;
   document.body.append(el); document.body.classList.add('with-zoom');
   el.querySelector('[data-full-map-close]').focus();
   let L, GEO;
@@ -87,8 +90,8 @@ async function openFullMap() {
   osmTiles.on('tileload', () => { if (navigator.onLine) { showNotice(false); attempt = 0; } });
   // the internet is back: fetch the missing streets again
   // ask again only the tiles that failed, with their address (whole zoom); redraw() at a fractional zoom asked for tiles OSM refuses
-  el._rede = () => { showNotice(!navigator.onLine); if (navigator.onLine) { attempt = 0; clearTimeout(retryTimer); retryTimer = null; retryFailed(); } };
-  addEventListener('online', el._rede); addEventListener('offline', el._rede);
+  el._network = () => { showNotice(!navigator.onLine); if (navigator.onLine) { attempt = 0; clearTimeout(retryTimer); retryTimer = null; retryFailed(); } };
+  addEventListener('online', el._network); addEventListener('offline', el._network);
   const farZoom = map.getZoom() + 0.6, adjust = () => {
     const zoomedOut = map.getZoom() < farZoom; mapBox.classList.toggle('fm-far', zoomedOut);
     map.eachLayer((l) => { if (l instanceof L.Polygon && l.options.interactive !== false) l.setStyle({ fillOpacity: zoomedOut ? 0.5 : 0.22 }); });
@@ -101,12 +104,54 @@ async function openFullMap() {
   if (S.demo) window.__mapaReal = map; // only for the tests to check the fit
 }
 function closeFullMap() {
+  stopLocating();
   realMap?.remove(); realMap = null;
   const el = document.getElementById('full-map');
-  if (el?._rede) { removeEventListener('online', el._rede); removeEventListener('offline', el._rede); }
+  if (el?._rede) { removeEventListener('online', el._network); removeEventListener('offline', el._network); }
   if (el) { el.remove(); if (!zoomOpen()) document.body.classList.remove('with-zoom'); }
 }
 
+// ---------- "Marcar onde você está": the person's position on the map (browser geolocation; asks permission on the first tap).
+// Nothing is saved or sent: the position only lives on this screen, and watching stops when the map closes.
+function locateMessage(text) {
+  const p = document.querySelector('[data-locate-msg]');
+  if (p) { p.textContent = text; p.hidden = !text; }
+}
+function stopLocating() {
+  if (locating) navigator.geolocation?.clearWatch(locating.watchId);
+  locating = null;
+}
+function startLocating() {
+  const L = window.L, map = realMap;
+  if (!map || !L) return;
+  if (locating?.dot) { map.setView(locating.dot.getLatLng(), Math.max(map.getZoom(), 17)); return; } // already on: tap again = center on me
+  if (!('geolocation' in navigator)) { locateMessage('Este celular não deixa o app ver a localização.'); return; }
+  if (locating) return; // waiting for the first position
+  locateMessage('Procurando onde você está…');
+  if (!map.getPane('me')) map.createPane('me').style.zIndex = 650; // above the territory numbers
+  const watchId = navigator.geolocation.watchPosition((pos) => {
+    if (!locating || realMap !== map) return;
+    const here = [pos.coords.latitude, pos.coords.longitude], accuracy = Math.min(pos.coords.accuracy || 0, 2000);
+    if (!locating.dot) {
+      locating.ring = L.circle(here, { pane: 'me', radius: accuracy, color: '#1a73e8', weight: 1, fillColor: '#1a73e8', fillOpacity: 0.12, interactive: false }).addTo(map);
+      locating.dot = L.circleMarker(here, { pane: 'me', radius: 8, color: '#fff', weight: 3, fillColor: '#1a73e8', fillOpacity: 1, interactive: false, className: 'fm-me' }).addTo(map);
+      map.setView(here, Math.max(map.getZoom(), 17));
+      const btn = document.querySelector('[data-locate]');
+      if (btn) btn.lastChild.textContent = ' Centralizar em você';
+    } else { locating.dot.setLatLng(here); locating.ring.setLatLng(here); }
+    locating.ring.setRadius(accuracy);
+    locateMessage(accuracy > 100 ? `Localização aproximada (cerca de ${Math.round(accuracy)} m). Ao ar livre fica mais precisa.` : '');
+  }, (err) => {
+    const denied = err.code === 1;
+    locateMessage(denied
+      ? 'Sem permissão para ver a localização. Para ligar: no navegador, toque no cadeado ao lado do endereço e permita "Localização".'
+      : err.code === 3 ? 'Não deu para achar a localização a tempo. Confira se o GPS (localização) do celular está ligado e toque de novo.'
+        : 'Não deu para achar a localização agora. Confira se o GPS (localização) do celular está ligado e toque de novo.');
+    if (!locating?.dot) stopLocating(); // nothing shown yet: the next tap tries again
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  locating = { watchId, dot: null, ring: null };
+}
+onClick('[data-locate]', () => startLocating());
 onClick('[data-full-map]', () => openFullMap());
 onClick('[data-full-map-close]', () => { closeFullMap(); $('[data-full-map]', app)?.focus(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && document.getElementById('full-map') && !sheetOpen()) closeFullMap(); });

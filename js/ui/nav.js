@@ -7,4 +7,4 @@ export function connectRouter(r) { routerImpl = r; }
 /** Redraws the current screen (new data, internet dropped/came back, something changed on the screen). */
 export const render = () => routerImpl.render();
 /** Goes to another screen. replaceHistory = replaces the history entry instead of adding one. */
-export const go = (r, replaceHistory) => routerImpl.ir(r, replaceHistory);
+export const go = (r, replaceHistory) => routerImpl.go(r, replaceHistory);

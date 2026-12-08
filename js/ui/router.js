@@ -64,6 +64,6 @@ function go(r, replaceHistory) {
   scrollTo(0, 0);
 }
 
-connectRouter({ render, ir: go });
+connectRouter({ render, go });
 addEventListener('popstate', () => { go(location.hash.slice(1) || 'lista', true); });
 onClick('[data-go]', (el) => go(el.dataset.go));
