@@ -21,7 +21,7 @@ import { renderTerritories } from './territories.js';
 let view = 'map'; // inside the territory: 'map' (from above, like the PDF) or 'list' (by street)
 const viewToggle = () => `<div class="seg" role="tablist" aria-label="Visão">${[['map', 'map', 'Mapa'], ['list', 'list', 'Lista']].map(([v, i, n]) =>
   `<button role="tab" data-view="${v}" aria-selected="${view === v}">${ic(i)}${n}</button>`).join('')}</div>`;
-const viewBody = (t) => (view === 'map' ? `<div class="card map-card">${mapSvg(t)}</div><button class="btn light zoom-btn" data-zoom-open="${esc(t.id)}">${ic('zoom-in')} Ampliar mapa</button>` : faceList(t));
+const viewBody = (t) => (view === 'map' ? `<div class="card map-card">${mapSvg(t)}</div><div class="map-buttons"><button class="btn light zoom-btn" data-zoom-open="${esc(t.id)}">${ic('zoom-in')} Ampliar mapa</button>${selection.faces ? '' : `<button class="btn light zoom-btn" data-full-map="${esc(t.id)}">${ic('map')} Ver no mapa completo</button>`}</div>` : faceList(t));
 
 function renderTerritory(id) {
   const t = territoryById(id);

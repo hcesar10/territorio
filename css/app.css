@@ -115,6 +115,18 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 .s-label, .s-halo { font-family: system-ui, sans-serif; font-weight: 750; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .s-label { fill: #2b2f36; }
 .s-halo { fill: none; stroke: var(--street); stroke-width: calc(5px * var(--k, 1)); stroke-linejoin: round; } /* outline in the street color, drawn BEFORE the strokes: separates the name from the edges without hiding the face colors */
+/* landmarks of the cards (white pins with a dark symbol: never the colors of the faces) */
+.landmark { pointer-events: none; } /* the picture; the tap is on .landmark-hit (middle of the head) */
+.landmark-hit { fill: transparent; cursor: pointer; outline: none; }
+.landmark-hit:focus-visible { stroke: var(--blue); stroke-width: calc(3px * var(--k, 1)); }
+.landmark .pin { fill: #fff; stroke: #2b2f36; stroke-width: 1.6; }
+.landmark .g { fill: #2b2f36; }
+.landmark .s { fill: none; stroke: #2b2f36; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.landmark .s.thick { stroke-width: 2.4; }
+.landmark .w { fill: #fff; }
+.landmark .ws { fill: none; stroke: #fff; stroke-width: 1.2; stroke-linecap: round; }
+.landmark .tl-body { fill: #2b2f36; stroke: #fff; stroke-width: 1.5; }
+.landmark .tl-red { fill: #e53935; } .landmark .tl-yellow { fill: #fbc02d; } .landmark .tl-green { fill: #43a047; }
 .street-group { padding: 10px 0 4px; border-top: 1px solid var(--line); }
 .street-group:first-child { border-top: 0; }
 .street-name { font-size: 16px; font-weight: 800; margin: 0 2px 4px; }
@@ -239,6 +251,8 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 [data-zoom-rotate][aria-pressed="true"] { background: var(--blue-light); color: var(--blue); }
 body.with-zoom { overflow: hidden; }
 .btn.zoom-btn { width: 100%; }
+.map-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; } /* "Ampliar mapa" and "Ver no mapa completo" side by side */
+.map-buttons .btn.zoom-btn { width: auto; padding-left: 8px; padding-right: 8px; }
 
 /* marking the day */
 .instruction { background: var(--blue-light); color: var(--blue-2); border-radius: 14px; padding: 12px 14px; display: grid; gap: 2px; }
@@ -362,6 +376,8 @@ body:has(#update-bar) .screen { padding-bottom: calc(var(--sb) + 200px); }
 .fm-legend { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .fm-error { padding: 30vh 24px 0; }
 .fm-num:focus { outline: none; }
+.fm-focus span { animation: fm-blink .45s ease-in-out .5s 4 alternate; border-width: 4.5px; } /* the territory pointed out from its screen: the number blinks twice with the blocks */
+@keyframes fm-blink { to { transform: scale(1.35); background: #111; color: #fff; } }
 .fm-num:focus-visible span { outline: 3px solid var(--blue); outline-offset: 2px; } /* o mesmo anel azul dos outros controles */
 .fm-square span { display: inline-block; transform: translate(-50%, -50%); background: #e3f0d6; color: #2f5d1d; border: 1.5px solid #8fbf6a; border-radius: 999px; padding: 2px 9px; font: 700 12px system-ui, sans-serif; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
 /* assignment history of a territory ("Designar" tab) */

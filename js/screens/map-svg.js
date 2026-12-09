@@ -6,6 +6,7 @@ import { canAssign, atNight, isDeleted, sideOf } from '../data/queries.js';
 import { ageBand } from '../rules/status.js';
 import { esc } from '../ui/dom.js';
 import { selection, selectionClass } from './selection.js';
+import { landmarksSvg, landmarksBox, landmarkObstacles, landmarkHitsSvg } from './landmarks.js';
 
 /** SVG of the territory. factor: "Ampliar mapa" draws the same map bigger (the other inputs are the function's own). */
 export function mapSvg(t, factor = 1, givenScale = 0, pass = 0) {
@@ -97,7 +98,10 @@ export function mapSvg(t, factor = 1, givenScale = 0, pass = 0) {
   const strokes = live.map((f) => { const q = t.quadras.find((x) => x.id === f.q); const [a, b] = shrinkSegment(f.de, f.ate, centroid(pointsOf(q)), k, insetFor(pointsOf(q))); return { a, b }; });
   const smallSquares = (t.pracas || []).filter((pr) => { const xs3 = pr.map((p) => p[0]), ys3 = pr.map((p) => p[1]); return Math.max(Math.max(...xs3) - Math.min(...xs3), Math.max(...ys3) - Math.min(...ys3)) < streetWidth * 3; })
     .map((pr) => { const cp = centroid(pr); return { cp, raio: Math.max(...pr.map((p) => Math.hypot(p[0] - cp[0], p[1] - cp[1]))) }; });
-  const isClear = (c) => strokes.every((tr) => segDist(c.a, c.b, tr.a, tr.b) >= c.tam * 0.4 + 5 * k) && smallSquares.every((pq) => pointSegDist(pq.cp, c.a, c.b) >= pq.raio + c.tam * 0.45);
+  // nor cover a landmark pin, when its street has room for that (otherwise the name stays where it would be without the pins)
+  const pins = landmarkObstacles(t, scale), clearOfPins = (c) => !avoidPins || pins.every((o) => pointSegDist(o.c, c.a, c.b) >= o.r + c.tam * 0.5);
+  let avoidPins = true;
+  const isClear = (c) => strokes.every((tr) => segDist(c.a, c.b, tr.a, tr.b) >= c.tam * 0.4 + 5 * k) && smallSquares.every((pq) => pointSegDist(pq.cp, c.a, c.b) >= pq.raio + c.tam * 0.45) && clearOfPins(c);
   // fine adjustment: the name sits halfway between the strokes of both sides of the street (the stroke of a thin strip goes less into the block
   // than that of the block across, so the middle of the street is not the middle between the strokes). Only if it stays free.
   const centerBetweenStrokes = (c) => {
@@ -112,29 +116,36 @@ export function mapSvg(t, factor = 1, givenScale = 0, pass = 0) {
     if (!isFinite(above) || !isFinite(below)) return c;
     const m = Math.max(-c.tam * 0.4, Math.min(c.tam * 0.4, (above - below) / 2)), dx = n[0] * m, dy = n[1] * m;
     const updated = { ...c, pt: [c.pt[0] + dx, c.pt[1] + dy], a: [c.a[0] + dx, c.a[1] + dy], b: [c.b[0] + dx, c.b[1] + dy] };
-    return slots.every((o) => !conflicts(updated, o)) && smallSquares.every((pq) => pointSegDist(pq.cp, updated.a, updated.b) >= pq.raio + c.tam * 0.45) ? updated : c;
+    return slots.every((o) => !conflicts(updated, o)) && smallSquares.every((pq) => pointSegDist(pq.cp, updated.a, updated.b) >= pq.raio + c.tam * 0.45) && clearOfPins(updated) ? updated : c;
   };
   const placed = []; // names already placed on the street, with their alternative spots (for the fix-up)
   const placeLabel = (c, out) => { const slot = { a: c.a, b: c.b, tam: c.tam }; slots.push(slot); placed.push({ out, posto: slot, rot: c }); return c; };
   const streetLabels = [...byStreet.entries()].sort((x, y) => y[1].total - x[1].total).map(([name, r]) => {
     const { curto0: shortName0, lados: sides, out } = candidatesFor(name, r);
-    // 1) a free spot on the street itself
-    for (const c of out) if (isClear(c) && slots.every((o) => !conflicts(c, o))) return placeLabel({ ...centerBetweenStrokes(c), via: 'street' }, out);
-    // 2) fix-up: if up to TWO placed names are in the way, they move to another free spot on their street, and this one goes in
-    for (const c of out) {
-      if (!isClear(c)) continue;
-      const clashing = placed.filter((pl) => conflicts(c, pl.posto));
-      if (!clashing.length || clashing.length > 2 || slots.some((o) => !clashing.some((pl) => pl.posto === o) && conflicts(c, o))) continue;
-      const replacements = [];
-      for (const pl of clashing) {
-        const alt = pl.out.find((x) => isClear(x) && !conflicts(x, c) && replacements.every((n) => !conflicts(x, n)) && slots.every((o) => clashing.some((q) => q.posto === o) || !conflicts(x, o)));
-        if (!alt) break;
-        replacements.push(alt);
+    // 1) and 2) on the street itself: first keeping away from the pins, then (no room) as if there were no pins
+    const streetSpot = () => {
+      // 1) a free spot on the street itself
+      for (const c of out) if (isClear(c) && slots.every((o) => !conflicts(c, o))) return placeLabel({ ...centerBetweenStrokes(c), via: 'street' }, out);
+      // 2) fix-up: if up to TWO placed names are in the way, they move to another free spot on their street, and this one goes in
+      for (const c of out) {
+        if (!isClear(c)) continue;
+        const clashing = placed.filter((pl) => conflicts(c, pl.posto));
+        if (!clashing.length || clashing.length > 2 || slots.some((o) => !clashing.some((pl) => pl.posto === o) && conflicts(c, o))) continue;
+        const replacements = [];
+        for (const pl of clashing) {
+          const alt = pl.out.find((x) => isClear(x) && !conflicts(x, c) && replacements.every((n) => !conflicts(x, n)) && slots.every((o) => clashing.some((q) => q.posto === o) || !conflicts(x, o)));
+          if (!alt) break;
+          replacements.push(alt);
+        }
+        if (replacements.length !== clashing.length) continue;
+        clashing.forEach((pl, i) => { Object.assign(pl.posto, { a: replacements[i].a, b: replacements[i].b, tam: replacements[i].tam }); Object.assign(pl.rot, replacements[i]); });
+        return placeLabel({ ...c, via: 'swap' }, out);
       }
-      if (replacements.length !== clashing.length) continue;
-      clashing.forEach((pl, i) => { Object.assign(pl.posto, { a: replacements[i].a, b: replacements[i].b, tam: replacements[i].tam }); Object.assign(pl.rot, replacements[i]); });
-      return placeLabel({ ...c, via: 'swap' }, out);
-    }
+      return null;
+    };
+    let got = streetSpot();
+    if (!got && pins.length) { avoidPins = false; got = streetSpot(); avoidPins = true; }
+    if (got) return got;
     // 2½) short street next to a square: the name goes inside the square (on one or two lines), as maps do
     for (const pr of t.pracas || []) {
       const xs2 = pr.map((p) => p[0]), ys2 = pr.map((p) => p[1]), lx = Math.max(...xs2) - Math.min(...xs2), ly = Math.max(...ys2) - Math.min(...ys2), cp = centroid(pr);
@@ -196,11 +207,12 @@ export function mapSvg(t, factor = 1, givenScale = 0, pass = 0) {
   // the map grows to fit the whole names
   let x1 = x0 + w, y1 = y0 + hh;
   for (const r of streetLabels) for (const p of [r.a, r.b]) { const m2 = r.tam * 0.7; x0 = Math.min(x0, p[0] - m2); y0 = Math.min(y0, p[1] - m2); x1 = Math.max(x1, p[0] + m2); y1 = Math.max(y1, p[1] + m2); }
+  for (const p of landmarksBox(t, scale)) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); } // and the landmark pins
   w = x1 - x0; hh = y1 - y0;
   // did the margin names widen the map? then it shrinks on screen: redo once with the real scale (the font does not go below the minimum)
   const realScale = Math.min(screenPx / w, (0.62 * (innerHeight || 760)) / hh);
   if (pass < 4 && realScale < scale * 0.999) return mapSvg(t, factor, realScale * 0.96, pass + 1); // repeat until the scale settles
-  return `<svg class="map" viewBox="${x0} ${y0} ${w} ${hh}" style="--k:${k.toFixed(2)}" role="img" aria-label="Mapa do ${esc(t.nome)}">${blocksSvg}${halos}${sides}${labelsSvg}</svg>`; // outlines, strokes and the letters last
+  return `<svg class="map" viewBox="${x0} ${y0} ${w} ${hh}" style="--k:${k.toFixed(2)}" role="img" aria-label="Mapa do ${esc(t.nome)}">${blocksSvg}${halos}${sides}${labelsSvg}${landmarksSvg(t, scale)}${landmarkHitsSvg(t, scale)}</svg>`; // outlines, strokes, the letters, the landmarks and their tap spots
 }
 /** Angle of the side, always with the text upright (between -90 and 90 degrees). */
 function angle(a, b) { let g = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI; if (g > 90) g -= 180; if (g <= -90) g += 180; return g.toFixed(1); }
