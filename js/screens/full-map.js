@@ -4,7 +4,7 @@
 // Opened from a territory screen ("Ver no mapa completo"), that territory blinks twice and keeps a dark outline.
 import * as S from '../data/store.js';
 import { territoryById } from '../data/faces.js';
-import { assignmentOf, myGroup, seesAllTerritories, groupColor, FREE_COLOR } from '../data/queries.js';
+import { assignmentOf, myGroup, seesAllTerritories, groupColor, FREE_COLOR, NIGHT_GROUP, NIGHT_COLOR, isNightTerritory } from '../data/queries.js';
 import { $, app, esc, sheetOpen } from '../ui/dom.js';
 import { ic } from '../ui/icons.js';
 import { onClick } from '../ui/actions.js';
@@ -24,10 +24,10 @@ function loadLeaflet() {
   });
   return leafletPromise;
 }
-/** Legend for whoever sees every territory: one colored dot per group, plus "Livre". */
+/** Legend for whoever sees every territory: one colored dot per group (and the Grupo Noite, when it has a territory), plus "Livre". */
 const legendGroups = () => {
   const { grupos: groups } = S.registry;
-  return `<span class="fm-groups">${groups.map((g) => `<span><i style="background:${groupColor(g)}"></i>${esc(g.replace(/^Grupo /, ''))}</span>`).join('')}<span><i style="background:${FREE_COLOR}"></i>Livre</span></span>`;
+  return `<span class="fm-groups">${groups.map((g) => `<span><i style="background:${groupColor(g)}"></i>${esc(g.replace(/^Grupo /, ''))}</span>`).join('')}${Object.keys(S.registry.designacoes || {}).some(isNightTerritory) ? `<span><i style="background:${NIGHT_COLOR}"></i>${esc(NIGHT_GROUP.replace(/^Grupo /, ''))}</span>` : ''}<span><i style="background:${FREE_COLOR}"></i>Livre</span></span>`;
 };
 /** focus = id of the territory to point out (it blinks), or null. */
 async function openFullMap(focus = null) {

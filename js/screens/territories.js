@@ -30,7 +30,7 @@ export function renderTerritories() {
       ${myTerritories.length ? myTerritories.map((t) => card(t, true)).join('') : '<p class="territory-note">O seu grupo está sem território designado agora.</p>'}
       ${seesAll ? '<h3 class="sec">Outros territórios</h3>' : ''}` : ''}
     ${!g && !seesAll ? '<p class="territory-note">Seu nome não está em nenhum grupo do cadastro. Peça ao responsável pelos territórios para colocar você no seu grupo.</p>' : ''}
-    ${!seesAll ? '<p class="muted small">As faces mandadas para a noite de outros territórios aparecem na aba Noite.</p>' : ''}
+    ${!seesAll ? '<p class="muted small">Os territórios do Grupo Noite e as faces mandadas para a noite de outros territórios aparecem na aba Noite.</p>' : ''}
     ${others.map((t) => card(t, false)).join('')}
   </main>`;
 }

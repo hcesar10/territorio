@@ -173,8 +173,18 @@ h2 { font-size: 19px; line-height: 1.25; font-weight: 750; }
 .night-item .terr-row .ic { width: 22px; height: 22px; color: var(--muted); }
 .night-count { display: flex; align-items: center; gap: 8px; color: var(--blue); font-weight: 700; font-size: 17px; }
 .night-count .ic { width: 20px; height: 20px; }
+.night-choice { margin: 0; font-size: 17px; line-height: 1.4; } /* the Noite tab with territories of the Grupo Noite: the two choices */
+.night-sec { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ink, #1b2230); }
+.night-sec .ic { width: 20px; height: 20px; color: var(--blue); }
+.night-territory { border: 2px solid #1b2a6b; }
+.night-territory .workable-text { color: var(--green); }
+.night-note { display: flex; gap: 8px; align-items: flex-start; } .night-note .ic { flex: none; width: 20px; height: 20px; color: #1b2a6b; margin-top: 2px; }
+.night-group { border: 2px solid #1b2a6b; } /* Designar: the fixed Grupo Noite */
+.night-group h2 { display: flex; align-items: center; gap: 8px; }
+.night-group h2 .ic { width: 20px; height: 20px; color: #1b2a6b; }
 .mini.blue { color: var(--blue); }
 .badge.red { background: #fde2df; color: #b42318; }
+.badge.gray { background: #eceae4; color: var(--muted); }
 .no-territory { border: 2px solid #b42318; }
 .reg-name small { display: block; font-weight: 400; font-size: 13.5px; }
 .choices { display: grid; gap: 4px; max-height: 50dvh; overflow: auto; padding: 6px; margin: -6px; } /* room so the focus outline is not cut */

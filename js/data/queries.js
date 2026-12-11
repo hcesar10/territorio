@@ -33,21 +33,29 @@ export const roleName = () => {
   return [...(isChefe() ? ['chefe de grupo'] : []), ...S.ACCESSES.filter(personalHas).map((a) => ACCESS_NAMES[a])].join(' · ');
 };
 
+// ---------- the Grupo Noite (11/12): a fixed group of the app, never in registry.grupos. No people, no chefe; the territory
+// servant designates territories to it and they show on the "Noite" tab, where anyone marks their faces (one at a time;
+// whoever has Designar, several). It never counts as a group without a territory.
+export const NIGHT_GROUP = 'Grupo Noite';
+export const NIGHT_COLOR = '#1b2a6b';
+export const isNightGroup = (g) => !!g && nameKey(g) === nameKey(NIGHT_GROUP);
+export const isNightTerritory = (tId) => isNightGroup(assignmentOf(tId)?.grupo);
+
 // ---------- assignments: no group may stay without a territory
 export const assignmentOf = (tId) => S.registry.designacoes?.[tId] || null;
 export const groupsWithoutTerritory = () => S.registry.grupos.filter((g) => !Object.values(S.registry.designacoes || {}).some((d) => d.grupo === g));
 export const myGroup = () => S.groupOf(S.session?.nome);
 /** A chefe de grupo only acts (day marking, night, undo, fix date) on his group's territories; the territory servant, on all. */
 export const inMyGroup = (tId) => !!myGroup() && assignmentOf(tId)?.grupo === myGroup();
-/** Mark "done" (one face at a time): everyone, on their group's territories (the territory servant, on all). Night faces: anyone.
+/** Mark "done" (one face at a time): everyone, on their group's territories and on the Grupo Noite's (the territory servant, on all). Night faces: anyone.
  *  Several at once ("Marcar as faces feitas hoje") and sending to the night: only chefe and territory servant. */
-export const canMark = (tId) => canAssign() || inMyGroup(tId);
+export const canMark = (tId) => canAssign() || inMyGroup(tId) || isNightTerritory(tId);
 export const canDoChefeActions = (tId) => canAssign() || (isChefe() && inMyGroup(tId)); // chefe actions
 
 // ---------- territories a person sees: the territory servant sees all; the others, only their group's
 // (and a territory of another group only when it has a face at night: the "Noite" tab keeps all). A screen limit, not a server one.
 export const seesAllTerritories = () => canAssign();
-export const canOpen = (tId) => seesAllTerritories() || inMyGroup(tId) || liveFaces(territoryById(tId)).some((f) => atNight(f.id));
+export const canOpen = (tId) => seesAllTerritories() || inMyGroup(tId) || isNightTerritory(tId) || liveFaces(territoryById(tId)).some((f) => atNight(f.id));
 
 // ---------- group colors (map, Cadastro). Default palette: the 4 colors checked for color blindness, then 2 more.
 export const GROUP_PALETTE = ['#257de0', '#f47230', '#6a4ce2', '#00b894', '#c2185b', '#8d6e00'];
@@ -55,6 +63,7 @@ export const FREE_COLOR = '#8a8f98'; // territory with no group
 /** Color of a group: the one chosen in the Cadastro tab, otherwise the palette color by the group's position. */
 export function groupColor(group) {
   if (!group) return FREE_COLOR;
+  if (isNightGroup(group)) return NIGHT_COLOR;
   const chosen = S.registry.cores?.[group];
   if (chosen) return chosen;
   const i = S.registry.grupos.indexOf(group);

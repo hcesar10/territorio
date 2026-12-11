@@ -1,7 +1,7 @@
 // "Cadastro" tab (territory servant): groups (with each one's color), people in a tab per group (chefe and the other accesses: the master's Acessos sheet).
 // The group of whoever logs in comes from here, by name (ignoring accents/case).
 import * as S from '../data/store.js';
-import { groupColor, GROUP_PALETTE, isMaster, isAdminLevel, canEditRegistry } from '../data/queries.js';
+import { groupColor, GROUP_PALETTE, isMaster, isAdminLevel, canEditRegistry, isNightGroup } from '../data/queries.js';
 import { nameKey } from '../rules/names.js';
 import { $, esc, sheetEl } from '../ui/dom.js';
 import { ic } from '../ui/icons.js';
@@ -184,6 +184,7 @@ onSubmit('[data-form="grupo"], [data-form="pessoa"]', (f) => {
     const g = f.grupo.value.trim().replace(/\s+/g, ' ');
     if (!g) return;
     if (c.grupos.some((x) => S.sameName(x, g))) { toast('Esse grupo já existe.'); return; }
+    if (isNightGroup(g) || S.sameName(g, 'Noite')) { toast('O Grupo Noite já existe: é fixo do app (aba Designar).'); return; }
     f.reset();
     S.saveRegistry({ grupos: [...c.grupos, g], pessoas: c.pessoas });
     toast(`${g} adicionado.`, 'ok');

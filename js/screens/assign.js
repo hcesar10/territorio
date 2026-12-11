@@ -1,9 +1,10 @@
 // "Designar" tab (territory servant): assign a territory to a group (resets its history), revoke
 // and "Recolher todos", and the history of each territory (which group had it, from when to when).
-// No group may stay without a territory: the red alert stays at the top of every screen.
+// No group may stay without a territory: the red alert stays at the top of every screen. The Grupo Noite (fixed, no people)
+// has its own card after the groups: it may stay without territory, and its territories show on the "Noite" tab.
 import * as S from '../data/store.js';
 import { TERRITORIES, territoryById } from '../data/faces.js';
-import { assignmentOf, canAssign } from '../data/queries.js';
+import { assignmentOf, canAssign, NIGHT_GROUP, isNightGroup } from '../data/queries.js';
 import { historyByTerritory } from '../rules/history.js';
 import { $, esc, sheetEl } from '../ui/dom.js';
 import { ic } from '../ui/icons.js';
@@ -23,19 +24,23 @@ function renderAssign() {
     ${pageHeader('Designações')}
     ${assignedTerritories ? `<button class="btn light danger-text" data-recall-all>${ic('flag')} Recolher todos os territórios (${assignedTerritories})</button>` : ''}
     ${groups.length ? '' : '<p class="muted">Cadastre os grupos na aba Cadastro primeiro.</p>'}
-    ${groups.map((g) => {
-      const ts = TERRITORIES.filter((t) => assignments[t.id]?.grupo === g);
-      return `<section class="card panel ${ts.length ? '' : 'no-territory'}">
-        <div class="terr-row"><h2>${esc(g)}</h2><span class="${ts.length ? 'badge' : 'badge red'}">${ts.length ? plural(ts.length, 'território', 'territórios') : 'SEM TERRITÓRIO'}</span></div>
-        ${ts.length ? `<ul class="reg-list">${ts.map((t) => `<li><span class="reg-name">${esc(t.nome)}<small class="muted">${esc(t.bairro)} · desde ${shortDate(assignments[t.id].desde)} (${agoText(assignments[t.id].desde)})</small></span>
-          ${historyButton(t)}<button class="mini" data-revoke="${esc(t.id)}">Revogar</button></li>`).join('')}</ul>` : ''}
-        <button class="btn ${ts.length ? 'light' : ''}" data-assign-group="${esc(g)}">${ic('plus')} Designar território</button>
-      </section>`;
-    }).join('')}
+    ${groups.map((g) => groupCard(g, assignments)).join('')}
+    ${groupCard(NIGHT_GROUP, assignments)}
     <section class="card panel"><h2>Territórios livres</h2>
       ${freeTerritories.length ? `<ul class="reg-list">${freeTerritories.map((t) => `<li><span class="reg-name">${esc(t.nome)}<small class="muted">${esc(t.bairro)}</small></span>${historyButton(t)}</li>`).join('')}</ul>` : '<p class="muted">Todos os territórios estão designados.</p>'}
     </section>
   </main>`;
+}
+function groupCard(g, assignments) {
+  const ts = TERRITORIES.filter((t) => assignments[t.id]?.grupo === g), night = isNightGroup(g);
+  const badge = ts.length ? `<span class="badge">${plural(ts.length, 'território', 'territórios')}</span>` : night ? '<span class="badge gray">nenhum agora</span>' : '<span class="badge red">SEM TERRITÓRIO</span>';
+  return `<section class="card panel ${night ? 'night-group' : ts.length ? '' : 'no-territory'}">
+        <div class="terr-row"><h2>${night ? ic('moon') : ''}${esc(g)}</h2>${badge}</div>
+        ${night ? '<p class="muted small">Grupo fixo do app, sem pessoas e sem chefe. O território designado a ele aparece na aba Noite, e qualquer pessoa pode marcar as faces.</p>' : ''}
+        ${ts.length ? `<ul class="reg-list">${ts.map((t) => `<li><span class="reg-name">${esc(t.nome)}<small class="muted">${esc(t.bairro)} · desde ${shortDate(assignments[t.id].desde)} (${agoText(assignments[t.id].desde)})</small></span>
+          ${historyButton(t)}<button class="mini" data-revoke="${esc(t.id)}">Recolher</button></li>`).join('')}</ul>` : ''}
+        <button class="btn ${ts.length || night ? 'light' : ''}" data-assign-group="${esc(g)}">${ic('plus')} Designar território</button>
+      </section>`;
 }
 function recallAll() {
   const n = TERRITORIES.filter((t) => S.registry.designacoes?.[t.id]).length;
@@ -59,6 +64,7 @@ function confirmAssign(tId, g) {
   const t = territoryById(tId), before = assignmentOf(tId)?.grupo;
   openSheet(`<h2>Designar o ${esc(t.nome)} ao ${esc(g)}?</h2>
     ${before && before !== g ? `<p>Ele sai do <b>${esc(before)}</b>.</p>` : ''}
+    ${isNightGroup(g) ? '<p>Ele vai aparecer na aba <b>Noite</b>, para quem sai à noite, e qualquer pessoa pode marcar as faces.</p>' : ''}
     <p class="muted">O histórico do território zera: todas as faces ficam cinza (sem registro) e saem da lista.</p>
     <button class="btn big" data-confirm>Designar</button><button class="btn light" data-close>Cancelar</button>`, (f) => {
     $('[data-confirm]', f).addEventListener('click', () => { closeSheet(); S.assignTo(tId, g); toast(`${t.nome} designado ao ${g}.`, 'ok'); });
@@ -67,10 +73,10 @@ function confirmAssign(tId, g) {
 function confirmRevoke(tId) {
   const t = territoryById(tId), g = assignmentOf(tId)?.grupo;
   const remaining = TERRITORIES.filter((x) => x.id !== tId && assignmentOf(x.id)?.grupo === g).length;
-  openSheet(`<h2>Revogar o ${esc(t.nome)} do ${esc(g)}?</h2>
-    ${remaining ? '' : `<p class="error">O ${esc(g)} vai ficar sem nenhum território, e o grupo não pode pregar assim.</p>`}
+  openSheet(`<h2>Recolher o ${esc(t.nome)} do ${esc(g)}?</h2>
+    ${remaining || isNightGroup(g) ? '' : `<p class="error">O ${esc(g)} vai ficar sem nenhum território, e o grupo não pode pregar assim.</p>`}
     <p class="muted">O território fica livre. O histórico das faces continua.</p>
-    <button class="btn big danger" data-confirm>Revogar</button><button class="btn light" data-close>Cancelar</button>`, (f) => {
+    <button class="btn big danger" data-confirm>Recolher</button><button class="btn light" data-close>Cancelar</button>`, (f) => {
     $('[data-confirm]', f).addEventListener('click', () => { closeSheet(); S.revoke(tId); toast(`${t.nome} agora está livre.`); });
   });
 }

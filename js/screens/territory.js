@@ -2,7 +2,7 @@
 // and, right after, the question "Alguma face do sol para mandar para a noite?".
 import * as S from '../data/store.js';
 import { territoryById, facesOf } from '../data/faces.js';
-import { atNight, liveFaces, summary, assignmentOf, canOpen, canMark, canDoChefeActions, sideOf } from '../data/queries.js';
+import { atNight, liveFaces, summary, assignmentOf, canOpen, canMark, canDoChefeActions, sideOf, isNightTerritory } from '../data/queries.js';
 import { ageBand } from '../rules/status.js';
 import { esc } from '../ui/dom.js';
 import { ic } from '../ui/icons.js';
@@ -52,6 +52,7 @@ function renderTerritory(id) {
     ${viewBody(t)}
     ${groupsAlert()}
     ${reportBanner()}
+    ${isNightTerritory(t.id) ? `<p class="territory-note night-note">${ic('moon')} <span><b>Território da noite</b> (Grupo Noite): qualquer pessoa pode marcar as faces em que pregou.</span></p>` : ''}
     ${canDoChefeActions(t.id) ? `<button class="btn big green" data-mark-day="${esc(t.id)}">${ic('check')} Marcar as faces feitas hoje</button>` : canMark(t.id) ? '<p class="territory-note">Toque numa face para marcar que pregou nela.</p>' : `<p class="territory-note">${assignmentOf(t.id) ? `Este território é do <b>${esc(assignmentOf(t.id).grupo)}</b>.` : 'Este território não está designado a nenhum grupo.'} Aqui você só marca as faces que estiverem na noite (azul).</p>`}
     ${legend()}
     <p class="muted small center">Toque numa face para ver quando foi pregada pela última vez.</p>
